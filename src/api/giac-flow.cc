@@ -1,0 +1,431 @@
+// giac-flow.cc -- the C API (include/giac-flow.h): sessions, gf_call's
+// requests, the list of the functions an expression may use, the timeout.
+//
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "giac-flow.h"
+
+#include "analyze.h"
+#include "steps.h"
+
+#include <giac.h>
+
+#include <nlohmann/json.hpp>
+
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <cstdlib>
+#include <cstring>
+#include <mutex>
+#include <streambuf>
+#include <string>
+#include <thread>
+#include <unordered_set>
+#include <vector>
+
+using json = nlohmann::json;
+
+// The step engine (answer.cc) reads the context through this global; each
+// call points it at its session's.
+giac::context *contextptr = 0;
+
+namespace {
+
+// ---------------------------------------------------------------- the list
+// The functions an expression may name, by Giac's own spelling of them
+// (unary_function_abstract::s): arithmetic and comparison, the elementary
+// functions, calculus, algebra, linear algebra and what the step engine
+// reads.  Not on it: files and the system (read, write, system, ...),
+// what parses a string at run time (expr, eval, parse, ...), assignment and
+// programming (:=, sto, purge, local, for, while, ...), and output.
+const std::unordered_set<std::string> &allowed()
+{
+    static const std::unordered_set<std::string> names = {
+        // operators and relations as Giac writes them
+        "+", "-", "*", "/", "^", ".^", ".*", "./", "inv", "neg", "%", "!",
+        "=", "==", "!=", "<", ">", "<=", ">=", "and", "or", "not", "xor",
+        "of", "at", "pnt", "..", "interval", "sequence", "union", "intersect",
+        "minus", "set", "list", "matrix", "vector", "makevector", "seq",
+        "makelist", "range", "$",
+        // numbers and constants
+        "abs", "sign", "floor", "ceil", "round", "trunc", "frac", "fPart",
+        "iPart", "max", "min", "re", "im", "conj", "arg", "evalf", "approx",
+        "exact", "numer", "denom", "factorial", "comb", "binomial", "perm",
+        "nCr", "nPr", "gcd", "lcm", "igcd", "ilcm", "iquo", "irem", "mod",
+        "isprime", "nextprime", "prevprime", "ifactor", "ifactors", "divisors",
+        "idivis", "euler", "powmod", "propfrac", "dfc", "convert",
+        // elementary functions
+        "sqrt", "surd", "root", "exp", "ln", "log", "log10", "logb",
+        "alog10", "sin", "cos", "tan", "cot", "sec", "csc", "asin", "acos",
+        "atan", "acot", "asec", "acsc", "arcsin", "arccos", "arctan",
+        "sinh", "cosh", "tanh", "asinh", "acosh", "atanh", "Gamma", "Beta",
+        "Psi", "erf", "erfc", "Zeta", "Heaviside", "Dirac", "when", "piecewise",
+        "ifte",
+        // calculus
+        "diff", "derive", "deriver", "integrate", "int", "integrer", "risch",
+        "limit", "limite", "sum", "product", "series", "taylor", "residue",
+        "desolve", "dsolve", "deSolve", "laplace", "ilaplace", "invlaplace",
+        "implicitdiff", "grad", "curl", "divergence", "hessian", "jacobian",
+        "laplacian", "potential", "tangent", "area", "arcLen",
+        // algebra
+        "factor", "cfactor", "expand", "simplify", "normal", "ratnormal",
+        "partfrac", "cpartfrac", "texpand", "tcollect", "tlin", "tsimplify",
+        "lncollect", "lnexpand", "exp2trig", "trig2exp", "exp2pow",
+        "pow2exp", "halftan", "trigsin", "trigcos", "trigtan", "collect",
+        "subst", "solve", "csolve", "fsolve", "linsolve", "resultant",
+        "quo", "rem", "quorem", "degree", "ldegree", "coeff", "coeffs",
+        "lcoeff", "tcoeff", "proot", "roots", "horner", "sqrfree", "lvar",
+        "symb2poly", "poly2symb", "pcoeff", "canonical_form", "complete_square",
+        "assume", "additionally",
+        // linear algebra
+        "det", "inverse", "transpose", "tran", "trace", "rank", "ker",
+        "image", "rref", "eigenvals", "eigenvects", "eigenvalues",
+        "egvl", "egv", "jordan", "dot", "cross", "norm", "l2norm", "idn",
+        "identity", "size", "dim", "rowdim", "coldim", "linsolve",
+        // the step engine's own inputs
+        "steps",
+    };
+    return names;
+}
+
+bool is_allowed(const char *name)
+{
+    return name && allowed().count(name) != 0;
+}
+
+// The first function g names that is not on the list, if any.
+bool refused(const giac::gen &g, std::string &name, int depth = 0)
+{
+    if (depth > 4000) {
+        name = "(nesting deeper than 4000)";
+        return true;
+    }
+    switch (g.type) {
+    case giac::_SYMB: {
+        const char *s = g._SYMBptr->sommet.ptr()->s;
+        if (!is_allowed(s)) {
+            name = s ? s : "?";
+            return true;
+        }
+        return refused(g._SYMBptr->feuille, name, depth + 1);
+    }
+    case giac::_FUNC: {
+        const char *s = g._FUNCptr->ptr()->s;
+        if (!is_allowed(s)) {
+            name = s ? s : "?";
+            return true;
+        }
+        return false;
+    }
+    case giac::_VECT:
+        for (const giac::gen &e : *g._VECTptr)
+            if (refused(e, name, depth + 1))
+                return true;
+        return false;
+    case giac::_FRAC:
+        return refused(g._FRACptr->num, name, depth + 1) ||
+               refused(g._FRACptr->den, name, depth + 1);
+    default:
+        return false;
+    }
+}
+
+// ----------------------------------------------------------------- silence
+// Giac writes progress ("Trying integration by part") to the context's log.
+struct NullBuffer : std::streambuf {
+    int overflow(int c) override { return c; }
+};
+NullBuffer null_buffer;
+std::ostream null_stream(&null_buffer);
+
+// ----------------------------------------------------------------- timeout
+// Raises Giac's interruption flags after the budget, unless the call ends
+// first.  The desktop Giac then throws out of the computation; the step
+// engine's entry points turn that into undef and its loops test the flag.
+class Alarm {
+public:
+    explicit Alarm(long ms) : done_(false), hit_(false)
+    {
+        if (ms <= 0)
+            return;
+        thread_ = std::thread([this, ms] {
+            std::unique_lock<std::mutex> lock(mutex_);
+            if (!ended_.wait_for(lock, std::chrono::milliseconds(ms),
+                                 [this] { return done_; })) {
+                hit_ = true;
+                giac::ctrl_c = giac::interrupted = true;
+            }
+        });
+    }
+    ~Alarm() { stop(); }
+    void stop()
+    {
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            done_ = true;
+        }
+        ended_.notify_one();
+        if (thread_.joinable())
+            thread_.join();
+    }
+    bool hit() const { return hit_; }
+
+private:
+    bool done_;
+    std::atomic<bool> hit_;
+    std::mutex mutex_;
+    std::condition_variable ended_;
+    std::thread thread_;
+};
+
+std::mutex engine; // one call at a time, process-wide
+
+} // namespace
+
+struct gf_session {
+    giac::context *ctx = nullptr;
+    int digits = 12;
+    long timeout_ms = 20000;
+    std::atomic<bool> running{false};
+    std::atomic<bool> stopped{false};
+
+    void fresh_context()
+    {
+        delete ctx;
+        ctx = new giac::context;
+        giac::decimal_digits(digits, ctx);
+        giac::logptr(&null_stream, ctx);
+    }
+};
+
+namespace {
+
+char *answer_of(const json &j)
+{
+    const std::string s = j.dump(-1, ' ', false, json::error_handler_t::replace);
+    char *out = static_cast<char *>(std::malloc(s.size() + 1));
+    if (out)
+        std::memcpy(out, s.c_str(), s.size() + 1);
+    return out;
+}
+
+json failure(const std::string &message)
+{
+    return json{{"ok", false}, {"error", message}, {"timeout", false}, {"ms", 0}};
+}
+
+// The parsed expression, or a message: a syntax error, or a function not on
+// the list.
+bool parse(const std::string &text, giac::context *ctx, giac::gen &g, std::string &error)
+{
+    giac::first_error_line(0, ctx);
+    g = giac::gen(text, ctx);
+    if (giac::first_error_line(ctx) > 0) {
+        error = "syntax error";
+        const std::string near = giac::error_token_name(ctx);
+        if (!near.empty())
+            error += " near " + near;
+        return false;
+    }
+    std::string name;
+    if (refused(g, name)) {
+        error = "giac-flow does not evaluate " + name;
+        return false;
+    }
+    return true;
+}
+
+json eval_request(const json &req, gf_session *s)
+{
+    json out{{"ok", false}, {"answer", ""}, {"latex", ""}, {"error", ""}};
+    giac::gen g;
+    std::string error;
+    if (!parse(req.value("expr", std::string()), s->ctx, g, error)) {
+        out["error"] = error;
+        return out;
+    }
+    giac::gen r;
+    if (req.contains("digits")) {
+        const int digits = req["digits"].get<int>();
+        r = giac::_evalf(giac::makesequence(g, digits), s->ctx);
+    } else {
+        r = giac::eval(g, 1, s->ctx);
+    }
+    out["ok"] = !giac::is_undef(r) || giac::is_undef(g);
+    out["answer"] = r.print(s->ctx);
+    out["latex"] = giac::gen2tex(r, s->ctx);
+    return out;
+}
+
+json steps_request(const json &req, gf_session *s)
+{
+    json out{{"ok", false}, {"answer", ""}, {"steps", json::array()},
+             {"methods", 0}, {"method", ""}, {"error", ""}};
+    giac::gen g;
+    std::string error;
+    if (!parse(req.value("expr", std::string()), s->ctx, g, error)) {
+        out["error"] = error;
+        return out;
+    }
+    // a textbook factorization is over the rationals: x^10-1 into (x-1),
+    // (x+1) and two quartics, not quadratics over Q(sqrt(5)); integrals and
+    // equations keep the roots
+    const bool roots = giac::withsqrt(s->ctx);
+    if (g.is_symb_of_sommet(giac::at_factor))
+        giac::withsqrt(false, s->ctx);
+    steps_method = req.value("method", 0);
+    std::vector<step_t> steps;
+    bool ok = false;
+    try {
+        ok = steps_of(g, steps, s->ctx);
+    } catch (...) {
+        giac::withsqrt(roots, s->ctx);
+        throw;
+    }
+    giac::withsqrt(roots, s->ctx);
+    json list = json::array();
+    for (const step_t &st : steps) {
+        const char *title = steps_title(st);
+        const char *formula = steps_formula(st);
+        list.push_back({{"title", title ? title : ""},
+                        {"formula", formula ? formula : ""},
+                        {"math", steps_math(st, s->ctx).print(s->ctx)},
+                        {"depth", st.depth}});
+    }
+    out["ok"] = ok;
+    out["steps"] = ok ? list : json::array();
+    out["methods"] = steps_methods;
+    out["method"] = steps_method_name ? steps_method_name : "";
+    out["answer"] = giac::eval(g, 1, s->ctx).print(s->ctx);
+    return out;
+}
+
+json analyze_request(const json &req, gf_session *s)
+{
+    json out{{"ok", false}, {"lines", json::array()}, {"error", ""}};
+    giac::gen g;
+    std::string error;
+    if (!parse(req.value("expr", std::string()), s->ctx, g, error)) {
+        out["error"] = error;
+        return out;
+    }
+    std::vector<an_line> lines;
+    const char *why = analyze_of(g, lines, s->ctx);
+    json list = json::array();
+    for (const an_line &l : lines)
+        list.push_back({{"kind", l.kind}, {"sep", l.sep},
+                        {"text", l.text ? l.text : ""}, {"math", l.math}});
+    out["ok"] = why == nullptr;
+    out["error"] = why ? why : "";
+    out["lines"] = list;
+    return out;
+}
+
+} // namespace
+
+extern "C" {
+
+gf_session *gf_open(const char *options_json)
+{
+    json options = json::object();
+    if (options_json && *options_json) {
+        options = json::parse(options_json, nullptr, false);
+        if (options.is_discarded() || !options.is_object())
+            return nullptr;
+    }
+    gf_session *s = new gf_session;
+    s->digits = options.value("digits", 12);
+    s->timeout_ms = options.value("timeout_ms", 20000L);
+    std::lock_guard<std::mutex> lock(engine);
+    s->fresh_context();
+    return s;
+}
+
+void gf_close(gf_session *s)
+{
+    if (!s)
+        return;
+    std::lock_guard<std::mutex> lock(engine);
+    delete s->ctx;
+    delete s;
+}
+
+void gf_free(char *answer)
+{
+    std::free(answer);
+}
+
+void gf_interrupt(gf_session *s)
+{
+    if (s && s->running) {
+        s->stopped = true;
+        giac::ctrl_c = giac::interrupted = true;
+    }
+}
+
+const char *gf_version(void)
+{
+    return "giac-flow " GIAC_FLOW_VERSION ", Giac " GIAC_FLOW_GIAC_COMMIT;
+}
+
+char *gf_call(gf_session *s, const char *request_json)
+{
+    if (!s)
+        return answer_of(failure("no session"));
+    json req = json::parse(request_json ? request_json : "", nullptr, false);
+    if (req.is_discarded() || !req.is_object())
+        return answer_of(failure("the request is not a JSON object"));
+    const std::string op = req.value("op", std::string());
+    if (op == "version") {
+        json out{{"ok", true}, {"version", gf_version()}, {"error", ""},
+                 {"timeout", false}, {"ms", 0}};
+        return answer_of(out);
+    }
+    if (op != "eval" && op != "steps" && op != "analyze")
+        return answer_of(failure("unknown op '" + op + "'"));
+    if (!req.contains("expr") || !req["expr"].is_string())
+        return answer_of(failure("the request has no \"expr\" string"));
+
+    std::lock_guard<std::mutex> lock(engine);
+    contextptr = s->ctx;
+    giac::ctrl_c = giac::interrupted = giac::kbd_interrupted = false;
+    s->stopped = false;
+    s->running = true;
+    const long budget = req.value("timeout_ms", s->timeout_ms);
+    const auto start = std::chrono::steady_clock::now();
+    json out;
+    bool hit = false;
+    {
+        Alarm alarm(budget);
+        try {
+            if (op == "eval")
+                out = eval_request(req, s);
+            else if (op == "steps")
+                out = steps_request(req, s);
+            else
+                out = analyze_request(req, s);
+        } catch (const std::exception &e) {
+            out = failure(e.what());
+        }
+        alarm.stop();
+        hit = alarm.hit() || s->stopped;
+    }
+    s->running = false;
+    giac::ctrl_c = giac::interrupted = giac::kbd_interrupted = false;
+    if (hit) {
+        // a computation stopped half way leaves Giac's state uncertain: the
+        // next call starts from a fresh context
+        s->fresh_context();
+        out = failure(s->stopped ? "interrupted"
+                                 : "the engine did not finish within " +
+                                       std::to_string(budget) + " ms");
+        out["timeout"] = true;
+    } else {
+        out["timeout"] = false;
+    }
+    out["ms"] = std::chrono::duration<double, std::milli>(
+                    std::chrono::steady_clock::now() - start).count();
+    return answer_of(out);
+}
+
+} // extern "C"

@@ -29,7 +29,7 @@
 
 using namespace giac;
 
-giac::context *contextptr = 0; // steps.cc reads the context through it
+extern giac::context *contextptr; // the library's (answer.cc reads it)
 
 namespace {
 

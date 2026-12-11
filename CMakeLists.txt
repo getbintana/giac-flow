@@ -71,18 +71,62 @@ target_link_libraries(giac-eval PRIVATE giac-core)
 # The step engine: FlowCE's src/steps.cc and src/analyze.cc (tommyb3ll,
 # GPL-3.0), ported to the desktop Giac; src/steps/README.md says from where
 # and what changed.
-add_library(giac-flow STATIC
+add_library(giac-flow-engine STATIC
     src/steps/steps.cc
     src/steps/analyze.cc
     src/steps/implicitdiff.cc
     src/steps/answer.cc
     src/steps/khicas_compat.cc
     src/steps/xcas_compat.cc)
-target_include_directories(giac-flow PUBLIC src/steps src/compat)
-target_compile_definitions(giac-flow PUBLIC FLOWCE_STEPS FLOWCE_SERIES FLOWCE_VECTORS)
-target_link_libraries(giac-flow PUBLIC giac-core)
+target_include_directories(giac-flow-engine PUBLIC src/steps src/compat)
+target_compile_definitions(giac-flow-engine PUBLIC FLOWCE_STEPS FLOWCE_SERIES FLOWCE_VECTORS)
+find_package(Threads REQUIRED)
+target_link_libraries(giac-flow-engine PUBLIC giac-core Threads::Threads)
+
+execute_process(COMMAND git -C ${CMAKE_SOURCE_DIR}/vendor/giac rev-parse --short HEAD
+                OUTPUT_VARIABLE GIAC_COMMIT OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+if(NOT GIAC_COMMIT)
+    set(GIAC_COMMIT "unknown")
+endif()
+
+# The C API (include/giac-flow.h) over the engine.  Linking it, link the
+# engine whole: implicitdiff registers itself at start and nothing calls it
+# by name.
+function(giac_flow_api target)
+    target_include_directories(${target} PUBLIC include)
+    target_include_directories(${target} PRIVATE vendor) # nlohmann/json.hpp (MIT)
+    target_compile_definitions(${target} PRIVATE
+        GIAC_FLOW_VERSION="0.1.0" GIAC_FLOW_GIAC_COMMIT="${GIAC_COMMIT}")
+    target_link_libraries(${target} PUBLIC "$<LINK_LIBRARY:WHOLE_ARCHIVE,giac-flow-engine>")
+endfunction()
+
+add_library(giac-flow STATIC src/api/giac-flow.cc)
+giac_flow_api(giac-flow)
+
+# The same API as a shared library for other programs: it exports the gf_*
+# functions (GF_API) and keeps Giac's and the engine's symbols to itself.
+add_library(giacflow SHARED src/api/giac-flow.cc)
+giac_flow_api(giacflow)
+target_compile_definitions(giacflow PRIVATE GIAC_FLOW_SHARED_BUILD)
+set_target_properties(giacflow PROPERTIES CXX_VISIBILITY_PRESET hidden)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_link_options(giacflow PRIVATE "LINKER:--exclude-libs,ALL"
+        "LINKER:--version-script=${CMAKE_SOURCE_DIR}/src/api/giacflow.map")
+elseif(APPLE)
+    target_link_options(giacflow PRIVATE
+        "LINKER:-exported_symbols_list,${CMAKE_SOURCE_DIR}/src/api/giacflow.exports")
+endif()
 
 add_executable(giac-steps tools/giac-steps.cc)
 # implicitdiff registers itself with Giac's parser at start, and nothing calls
 # it by name: the whole archive is linked, or the linker leaves it out
-target_link_libraries(giac-steps PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,giac-flow>")
+target_link_libraries(giac-steps PRIVATE giac-flow)
+
+# the library in a process of its own
+add_executable(giac-flow-server tools/giac-flow-server.cc)
+target_link_libraries(giac-flow-server PRIVATE giac-flow)
+
+# the C API's tests
+add_executable(giac-flow-test tests/api_test.cc)
+target_link_libraries(giac-flow-test PRIVATE giac-flow)
+target_include_directories(giac-flow-test PRIVATE vendor)

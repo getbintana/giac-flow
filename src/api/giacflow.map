@@ -1,0 +1,5 @@
+/* What libgiacflow exports on ELF systems: the C API, nothing else. */
+{
+  global: gf_*;
+  local: *;
+};

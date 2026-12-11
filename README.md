@@ -17,7 +17,7 @@ not endorsed by their authors:
 
 ## Status
 
-A spike.  What builds today:
+Early.  What builds today:
 
 ```sh
 git submodule update --init
@@ -49,10 +49,54 @@ Every displayed identity checked with the calculator's Giac as the oracle:
 checks: **0 problems** (the calculator build: 2, a "no real solution" claim
 beside the real root of x^5-x+1).
 
-The plan: a C++ core over Giac, a stable C API (JSON in, JSON out), the step
-engine, a curated set of commands (Giac reads files: `read("…")` works), and
-a small executable on top of the library for callers that need a process of
-their own (a hard timeout, a crash that does not take the caller with it).
+## The C API
+
+`include/giac-flow.h`: a session and one call that takes a JSON request
+and answers JSON, so a new field never changes a signature.
+
+```c
+gf_session *s = gf_open(NULL);           /* {"digits":12,"timeout_ms":20000} */
+char *r = gf_call(s, "{\"op\":\"steps\",\"expr\":\"integrate(x*sin(x),x)\"}");
+/* {"ok":true,"answer":"-x*cos(x)+sin(x)","steps":[{"title":"Integration by parts",
+    "formula":"...","math":"...","depth":0},...],"methods":0,"method":"",
+    "error":"","timeout":false,"ms":3.1} */
+gf_free(r);
+gf_close(s);
+```
+
+| op | fields | answer |
+|---|---|---|
+| `eval` | `expr`, `digits` (an approximation) | `answer`, `latex` |
+| `steps` | `expr`, `method` (a problem's other way) | `answer`, `steps`, `methods`, `method` |
+| `analyze` | `expr` | `lines` (`kind`, `sep`, `text`, `math`) |
+| `version` | | `version` |
+
+Every answer has `ok`, `error`, `timeout` and `ms`; `timeout_ms` in any
+request overrides the session's budget, and `gf_interrupt` stops a call
+from another thread.  A stopped call leaves the session usable: it starts
+again from a fresh Giac context.
+
+**Only mathematics.**  An expression is parsed, then every function it names
+must be on the library's list (`src/api/giac-flow.cc`) or the request is
+refused before anything runs: Giac's file and system commands (`read`,
+`write`, `system`), what parses a string at run time (`expr`, `eval`) and
+assignment are not on it.  Giac's progress messages do not reach stdout.
+
+Calls are serialized across the process (Giac's interruption flags and the
+step engine's state are global); each session has its own Giac context.
+
+Three ways to use it:
+
+- `giac-flow` -- the static library;
+- `libgiacflow` (`.so`, `.dylib`, `.dll`) -- the same API as a shared
+  library that exports the six `gf_*` functions and nothing else;
+- `giac-flow-server` -- the library in a process of its own: one JSON request
+  per line on stdin, one answer per line on stdout.  A caller that needs a
+  hard deadline, or must outlive a crash in Giac, runs it and kills it.
+
+`tests/api.sh` runs the API's tests (`tests/api_test.cc`), checks the server
+and the shared library's exports; CI runs it on Linux, macOS and Windows
+with `tests/smoke.sh`.
 
 ## License
 

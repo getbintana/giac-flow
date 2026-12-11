@@ -1,0 +1,82 @@
+/*
+ * giac-flow.h -- computer algebra with textbook steps, on Giac: the C API.
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ *
+ * One entry point takes a JSON request and answers JSON, so adding a field
+ * never changes a signature:
+ *
+ *   gf_session *s = gf_open(NULL);
+ *   char *r = gf_call(s, "{\"op\":\"steps\",\"expr\":\"integrate(x*sin(x),x)\"}");
+ *   ... read r ...
+ *   gf_free(r);
+ *   gf_close(s);
+ *
+ * Requests (`op`, then its fields; `timeout_ms` in any of them overrides the
+ * session's):
+ *
+ *   {"op":"eval",    "expr":"...", "digits":30}   digits: an approximation
+ *   {"op":"steps",   "expr":"...", "method":0}    method: a problem's other way
+ *   {"op":"analyze", "expr":"..."}
+ *   {"op":"version"}
+ *
+ * Every answer has "ok", "error" (empty when ok), "timeout" and "ms"; eval
+ * adds "answer" and "latex"; steps adds "answer", "steps" ([{title, formula,
+ * math, depth}]), "methods" and "method"; analyze adds "lines" ([{kind,
+ * sep, text, math}], see src/steps/analyze.h).  "expr" is Giac syntax.
+ *
+ * Only mathematics: an expression is parsed, then every function in it must
+ * be on the library's list (giac-flow.cc), or the request is refused before
+ * anything is evaluated.  Giac's file and system commands (read, write,
+ * system...) are not on it, nor those that parse a string at run time.
+ *
+ * Calls are serialized across the process: Giac's interruption flags and
+ * the step engine's state are global.  Each session keeps its own Giac
+ * context (definitions do not leak between sessions; assignments are not on
+ * the list anyway).  gf_interrupt may be called from any thread.
+ */
+#ifndef GIAC_FLOW_H
+#define GIAC_FLOW_H
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#if defined _WIN32 && defined GIAC_FLOW_SHARED_BUILD
+#define GF_API __declspec(dllexport)
+#elif defined _WIN32 && defined GIAC_FLOW_SHARED
+#define GF_API __declspec(dllimport)
+#elif defined __GNUC__
+#define GF_API __attribute__((visibility("default")))
+#else
+#define GF_API
+#endif
+
+typedef struct gf_session gf_session;
+
+/* A session with its options, or NULL for the defaults:
+ * {"digits":12, "timeout_ms":20000}.  NULL when the options are not valid
+ * JSON. */
+GF_API gf_session *gf_open(const char *options_json);
+
+/* Ends the session.  NULL is accepted. */
+GF_API void gf_close(gf_session *session);
+
+/* Answers a request; the answer is JSON and is freed with gf_free.  Never
+ * NULL: a malformed request is an answer with "ok":false. */
+GF_API char *gf_call(gf_session *session, const char *request_json);
+
+/* Frees an answer of gf_call. */
+GF_API void gf_free(char *answer);
+
+/* Stops the session's call in progress, if any: it answers "timeout":true. */
+GF_API void gf_interrupt(gf_session *session);
+
+/* "giac-flow <version>, Giac <commit>". */
+GF_API const char *gf_version(void);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

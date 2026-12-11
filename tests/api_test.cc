@@ -1,0 +1,136 @@
+// The C API's tests: each request kind, the list of functions, syntax
+// errors, the timeout, an interruption from another thread, and that a
+// session is usable after each of them.  Prints one line per check and
+// exits with the number of failures.
+//
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "giac-flow.h"
+
+#include <nlohmann/json.hpp>
+
+#include <chrono>
+#include <cstdio>
+#include <string>
+#include <thread>
+
+using json = nlohmann::json;
+
+static int passed = 0, failed = 0;
+
+static void check(bool ok, const std::string &what, const json &got = json())
+{
+    if (ok) {
+        ++passed;
+        std::printf("ok    %s\n", what.c_str());
+    } else {
+        ++failed;
+        std::printf("FAIL  %s: %s\n", what.c_str(), got.dump().substr(0, 400).c_str());
+    }
+}
+
+static json call(gf_session *s, const json &request)
+{
+    char *answer = gf_call(s, request.dump().c_str());
+    json out = json::parse(answer, nullptr, false);
+    gf_free(answer);
+    return out;
+}
+
+static bool has(const json &j, const char *field, const std::string &text)
+{
+    return j.contains(field) && j[field].is_string() &&
+           j[field].get<std::string>().find(text) != std::string::npos;
+}
+
+int main()
+{
+    gf_session *s = gf_open("{\"digits\":12,\"timeout_ms\":20000}");
+    check(s != nullptr, "a session opens");
+    check(gf_open("not json") == nullptr, "options that are not JSON are refused");
+
+    json r = call(s, {{"op", "version"}});
+    check(r["ok"] == true && has(r, "version", "giac-flow"), "version", r);
+
+    // eval
+    r = call(s, {{"op", "eval"}, {"expr", "200/3"}});
+    check(r["ok"] == true && r["answer"] == "200/3", "eval: an exact rational", r);
+    check(has(r, "latex", "frac"), "eval: its LaTeX", r);
+    r = call(s, {{"op", "eval"}, {"expr", "200/3"}, {"digits", 30}});
+    check(has(r, "answer", "66.6666666666666666666666666667") ||
+              has(r, "answer", "0.666666666666666666666666666667e2"),
+          "eval: 30 digits", r);
+    r = call(s, {{"op", "eval"}, {"expr", "factor(x^10-1)"}});
+    check(has(r, "answer", "√5") || has(r, "answer", "sqrt(5)"),
+          "eval: factor keeps the roots outside the steps", r);
+
+    // what is not on the list, and what does not parse
+    r = call(s, {{"op", "eval"}, {"expr", "read(\"/etc/hostname\")"}});
+    check(r["ok"] == false && has(r, "error", "read"), "read is refused", r);
+    r = call(s, {{"op", "eval"}, {"expr", "1+expr(\"2+2\")"}});
+    check(r["ok"] == false && has(r, "error", "expr"), "expr is refused", r);
+    r = call(s, {{"op", "eval"}, {"expr", "a:=3"}});
+    check(r["ok"] == false && has(r, "error", "does not evaluate"), "an assignment is refused", r);
+    r = call(s, {{"op", "eval"}, {"expr", "2+*3"}});
+    check(r["ok"] == false && has(r, "error", "syntax error"), "a syntax error", r);
+    r = call(s, {{"op", "nope"}});
+    check(r["ok"] == false && has(r, "error", "unknown op"), "an unknown op", r);
+    char *raw = gf_call(s, "{not json");
+    check(json::parse(raw, nullptr, false)["ok"] == false, "a request that is not JSON");
+    gf_free(raw);
+
+    // steps
+    r = call(s, {{"op", "steps"}, {"expr", "integrate(x*sin(x),x)"}});
+    check(r["ok"] == true && r["steps"].size() >= 3 &&
+              r["steps"][0]["title"] == "Integration by parts" &&
+              has(r, "answer", "sin(x)"),
+          "steps: integration by parts", r);
+    r = call(s, {{"op", "steps"}, {"expr", "factor(x^10-1)"}});
+    check(r["ok"] == true, "steps: x^10-1 factored over the rationals", r);
+    r = call(s, {{"op", "eval"}, {"expr", "factor(x^10-1)"}});
+    check(has(r, "answer", "√5") || has(r, "answer", "sqrt(5)"),
+          "steps: withsqrt is back after a factor", r);
+    r = call(s, {{"op", "steps"}, {"expr", "limit((1+1/x)^x,x,+infinity)"}});
+    check(r["ok"] == true, "steps: an overflow at a sample point is undef", r);
+    r = call(s, {{"op", "steps"}, {"expr", "read(\"/etc/hostname\")"}});
+    check(r["ok"] == false && has(r, "error", "read"), "steps: read is refused", r);
+
+    // analyze
+    r = call(s, {{"op", "analyze"}, {"expr", "x^3-3*x"}});
+    check(r["ok"] == true && r["lines"].size() > 3, "analyze: a cubic", r);
+
+    // timeout, then the session works
+    auto t0 = std::chrono::steady_clock::now();
+    r = call(s, {{"op", "eval"}, {"expr", "ifactor(2^199-1)"}, {"timeout_ms", 200}});
+    double ms = std::chrono::duration<double, std::milli>(
+                    std::chrono::steady_clock::now() - t0).count();
+    check(r["ok"] == false && r["timeout"] == true && ms < 2000,
+          "a timeout stops ifactor(2^199-1) (" + std::to_string((int)ms) + " ms)", r);
+    r = call(s, {{"op", "eval"}, {"expr", "2+2"}});
+    check(r["answer"] == "4", "after a timeout the session works", r);
+
+    // an interruption from another thread
+    std::thread stopper([s] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(150));
+        gf_interrupt(s);
+    });
+    t0 = std::chrono::steady_clock::now();
+    r = call(s, {{"op", "eval"}, {"expr", "ifactor(2^199-1)"}});
+    ms = std::chrono::duration<double, std::milli>(
+             std::chrono::steady_clock::now() - t0).count();
+    stopper.join();
+    check(r["timeout"] == true && has(r, "error", "interrupted") && ms < 2000,
+          "gf_interrupt stops a call (" + std::to_string((int)ms) + " ms)", r);
+    r = call(s, {{"op", "steps"}, {"expr", "diff(x^2*sin(x),x)"}});
+    check(r["ok"] == true, "after an interruption the session works", r);
+
+    // two sessions
+    gf_session *t = gf_open(nullptr);
+    r = call(t, {{"op", "eval"}, {"expr", "sqrt(8)"}});
+    check(has(r, "answer", "2*√2") || has(r, "answer", "2*sqrt(2)"), "a second session", r);
+    gf_close(t);
+    gf_close(s);
+    gf_close(nullptr);
+
+    std::printf("api: %d passed, %d failed\n", passed, failed);
+    return failed;
+}
