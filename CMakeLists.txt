@@ -1,0 +1,60 @@
+# giac-flow -- a computer algebra library with textbook steps, on Giac.
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# vendor/giac is GeoGebra's mirror of Giac (B. Parisse, R. De Graeve,
+# Institut Fourier), unmodified, at a pinned commit.  Its only prerequisites
+# are GMP and MPFR.  The source list and the definitions follow its own
+# CMakeLists.txt, which GeoGebra builds for Linux, macOS and Windows.
+cmake_minimum_required(VERSION 3.16)
+project(giac-flow CXX C)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+
+find_library(GMP_LIBRARY NAMES gmp REQUIRED)
+find_library(MPFR_LIBRARY NAMES mpfr REQUIRED)
+
+set(GIAC_DIR ${CMAKE_SOURCE_DIR}/vendor/giac/src/giac)
+set(GIAC_SOURCES
+    alg_ext.cc cocoa.cc csturm.cc derive.cc desolve.cc ezgcd.cc
+    freeglut_stroke_roman.c gauss.cc gausspol.cc gen.cc global.cc help.cc
+    identificateur.cc ifactor.cc index.cc input_lexer.cc input_parser.cc
+    intg.cc intgab.cc isom.cc lin.cc maple.cc mathml.cc misc.cc modfactor.cc
+    modpoly.cc moyal.cc opengl.cc pari.cc permu.cc plot.cc plot3d.cc prog.cc
+    quater.cc risch.cc rpn.cc series.cc solve.cc sparse.cc subst.cc
+    sym2poly.cc symbolic.cc tex.cc threaded.cc ti89.cc tinymt32.cc
+    TmpFGLM.cpp TmpLESystemSolver.cpp unary.cc usual.cc vecteur.cc)
+list(TRANSFORM GIAC_SOURCES PREPEND ${GIAC_DIR}/cpp/)
+
+add_library(giac-core STATIC ${GIAC_SOURCES})
+target_include_directories(giac-core PUBLIC ${GIAC_DIR}/headers)
+target_compile_definitions(giac-core PUBLIC
+    HAVE_NO_HOME_DIRECTORY GIAC_GGB IN_GIAC HAVE_LIB_PTHREAD
+    GIAC_GENERIC_CONSTANTS TIMEOUT SIZEOF_VOID_P=8 HAVE_LIBMPFR
+    VERSION="giac-flow")
+if(UNIX)
+    target_compile_definitions(giac-core PUBLIC
+        HAVE_SYS_TIMES_H HAVE_UNISTD_H HAVE_SYS_TIME_H HAVE_SYSCONF)
+endif()
+if(WIN32)
+    target_compile_definitions(giac-core PUBLIC
+        GIAC_MPQS __MINGW_H MINGW32 HAVE_NO_SYS_TIMES_H
+        HAVE_NO_SYS_RESOURCE_WAIT_H HAVE_NO_PWD_H HAVE_NO_CWD NO_CLOCK
+        usleep= YY_NO_UNISTD_H)
+endif()
+# Giac reads its values through pointers of other types: strict aliasing
+# breaks it (a segfault in factor), as its own builds know
+target_compile_options(giac-core PUBLIC -fno-strict-aliasing)
+target_compile_options(giac-core PRIVATE -w)
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    # GCC 14+ makes a template body naming an undeclared function an error;
+    # libstdc++'s messages_members.h meets giacintl.h's textdomain macros
+    target_compile_options(giac-core PRIVATE -Wno-template-body)
+endif()
+# MPFR must precede GMP
+target_link_libraries(giac-core PUBLIC ${MPFR_LIBRARY} ${GMP_LIBRARY})
+
+add_executable(giac-eval tools/giac-eval.cc)
+target_link_libraries(giac-eval PRIVATE giac-core)
