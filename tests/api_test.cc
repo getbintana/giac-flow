@@ -152,6 +152,34 @@ int main()
     r = call(t, {{"op", "eval"}, {"expr", "sqrt(8)"}});
     check(r["answer"] == "2*sqrt(2)", "a second session", r);
     gf_close(t);
+
+    // Giac picks this integral's root at a random parameter value, and the
+    // pick decides a term's sign: a repeatable call answers alike whatever
+    // came before it, in any session, and says it chose
+    const json charlwood{{"op", "eval"},
+                         {"expr", "integrate(ln(x+sqrt(x^2+1))/(1-x^2)^(3/2),x)"}};
+    const json first = call(s, charlwood);
+    r = call(s, charlwood);
+    t = gf_open(nullptr);
+    const json other = call(t, charlwood);
+    gf_close(t);
+    check(first["ok"] == true && r["answer"] == first["answer"] &&
+              other["answer"] == first["answer"],
+          "a repeatable call answers alike after other calls and in another session", r);
+    check(first["warnings"].size() == 1 &&
+              first["warnings"][0].get<std::string>().find("choosing root") !=
+                  std::string::npos,
+          "the answer says Giac chose a root at random", first);
+    r = call(s, {{"op", "eval"}, {"expr", "2+2"}});
+    check(r["warnings"].is_array() && r["warnings"].empty(), "no warning, an empty list", r);
+    t = gf_open("{\"repeatable\":false}");
+    r = call(t, charlwood);
+    const json again = call(t, charlwood);
+    gf_close(t);
+    check(r["answer"] != again["answer"],
+          "a session that is not repeatable goes on drawing from call to call", again);
+    r = call(s, {{"op", "version"}});
+    check(r["warnings"].is_array(), "version answers the common fields", r);
     gf_close(s);
     gf_close(nullptr);
 

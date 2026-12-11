@@ -68,11 +68,11 @@ two cubics that said the same.
 and answers JSON, so a new field never changes a signature.
 
 ```c
-gf_session *s = gf_open(NULL);           /* {"digits":12,"timeout_ms":20000} */
+gf_session *s = gf_open(NULL);  /* {"digits":12,"timeout_ms":20000,"repeatable":true} */
 char *r = gf_call(s, "{\"op\":\"steps\",\"expr\":\"integrate(x*sin(x),x)\"}");
 /* {"ok":true,"answer":"-x*cos(x)+sin(x)","steps":[{"title":"Integration by parts",
     "formula":"...","math":"...","depth":0},...],"methods":0,"method":"",
-    "error":"","timeout":false,"ms":3.1} */
+    "error":"","timeout":false,"ms":3.1,"warnings":[]} */
 gf_free(r);
 gf_close(s);
 ```
@@ -84,9 +84,23 @@ gf_close(s);
 | `analyze` | `expr` | `lines` (`kind`, `sep`, `text`, `math`) |
 | `version` | | `version` |
 
-Every answer has `ok`, `error`, `timeout` and `ms`, and a failed call
-answers its op's fields too, empty.  `timeout_ms` in any request overrides
-the session's budget, and `gf_interrupt` stops a call from another thread.
+Every answer has `ok`, `error`, `timeout`, `ms` and `warnings`, and a
+failed call answers its op's fields too, empty.  `timeout_ms` in any request
+overrides the session's budget, and `gf_interrupt` stops a call from another
+thread.
+
+**One question, one answer.**  Giac draws random numbers inside a
+computation: an algebraic extension with parameters picks its root at random
+parameter values, and the pick can flip a term's sign
+(`integrate(ln(x+sqrt(x^2+1))/(1-x^2)^(3/2),x)` is right or wrong by it).
+The generator lives in the session's context, so a long-lived session would
+answer a question by what it was asked before.  A call is repeatable by
+default: it starts the generator from the state of the process's first
+context, the same in every session and every process.  `"repeatable": false`,
+for a session or a request, lets it go on from call to call.  Whatever Giac
+writes that starts with `Warning` comes back in `warnings`
+(`"Warning, choosing root of ... at parameters values [7]"`): the answer
+rests on that choice, and a caller may check it numerically.
 
 `expr` is Giac syntax, read with two changes, both for a textbook's sake:
 a decimal literal is the exact fraction it names (`0.5` is `1/2`, `9.81` is

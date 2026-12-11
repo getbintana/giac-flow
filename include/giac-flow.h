@@ -12,16 +12,18 @@
  *   gf_free(r);
  *   gf_close(s);
  *
- * Requests (`op`, then its fields; `timeout_ms` in any of them overrides the
- * session's, and `"exact":false` keeps decimal literals as decimals: by
- * default 0.5 is read as 1/2, as a textbook chain is exact):
+ * Requests (`op`, then its fields; `timeout_ms` and `repeatable` in any of
+ * them override the session's, and `"exact":false` keeps decimal literals as
+ * decimals: by default 0.5 is read as 1/2, as a textbook chain is exact):
  *
  *   {"op":"eval",    "expr":"...", "digits":30}   digits: an approximation
  *   {"op":"steps",   "expr":"...", "method":0}    method: a problem's other way
  *   {"op":"analyze", "expr":"..."}
  *   {"op":"version"}
  *
- * Every answer has "ok", "error" (empty when ok), "timeout" and "ms"; eval
+ * Every answer has "ok", "error" (empty when ok), "timeout", "ms" and
+ * "warnings" (the lines Giac wrote that start "Warning", such as a root it
+ * chose at random parameter values: the answer rests on that choice); eval
  * adds "answer" and "latex"; steps adds "answer", "steps" ([{title, formula,
  * math, depth}]), "methods" and "method"; analyze adds "lines" ([{kind,
  * sep, text, math}], see src/steps/analyze.h).  "expr" is Giac syntax.
@@ -35,6 +37,13 @@
  * the step engine's state are global.  Each session keeps its own Giac
  * context (definitions do not leak between sessions; assignments are not on
  * the list anyway).  gf_interrupt may be called from any thread.
+ *
+ * Giac draws random numbers inside a computation (an algebraic extension
+ * with parameters picks its root at random values, and the pick can change
+ * the answer).  A repeatable call, the default, starts Giac's generator from
+ * the same state every time, so one question has one answer whatever was
+ * asked before and in any session or process; "repeatable":false lets the
+ * generator go on from call to call.
  */
 #ifndef GIAC_FLOW_H
 #define GIAC_FLOW_H
@@ -56,8 +65,8 @@ extern "C" {
 typedef struct gf_session gf_session;
 
 /* A session with its options, or NULL for the defaults:
- * {"digits":12, "timeout_ms":20000}.  NULL when the options are not valid
- * JSON. */
+ * {"digits":12, "timeout_ms":20000, "repeatable":true}.  NULL when the
+ * options are not valid JSON. */
 GF_API gf_session *gf_open(const char *options_json);
 
 /* Ends the session.  NULL is accepted. */

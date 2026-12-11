@@ -11,6 +11,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <climits>
@@ -306,13 +307,45 @@ giac::gen answer_of(const giac::gen &g, giac::context *ctx)
     return giac::eval(r, 1, ctx);
 }
 
-// ----------------------------------------------------------------- silence
-// Giac writes progress ("Trying integration by part") to the context's log.
-struct NullBuffer : std::streambuf {
-    int overflow(int c) override { return c; }
+// ----------------------------------------------------------------- warnings
+// Giac writes progress ("Trying integration by part") and warnings to the
+// context's log.  The progress is dropped; a line that starts "Warning" is
+// kept for the answer, since it may say the answer rests on a choice Giac
+// made ("Warning, choosing root of ... at parameters values ...").
+class WarningBuffer : public std::streambuf {
+public:
+    void clear()
+    {
+        line_.clear();
+        kept_.clear();
+    }
+    std::vector<std::string> take()
+    {
+        end_line();
+        return kept_;
+    }
+
+protected:
+    int overflow(int c) override
+    {
+        if (c == '\n')
+            end_line();
+        else if (c != EOF && line_.size() < 1000)
+            line_ += static_cast<char>(c);
+        return c;
+    }
+
+private:
+    void end_line()
+    {
+        if (line_.compare(0, 7, "Warning") == 0 && kept_.size() < 20 &&
+            std::find(kept_.begin(), kept_.end(), line_) == kept_.end())
+            kept_.push_back(line_);
+        line_.clear();
+    }
+    std::string line_;
+    std::vector<std::string> kept_;
 };
-NullBuffer null_buffer;
-std::ostream null_stream(&null_buffer);
 
 // ----------------------------------------------------------------- timeout
 // Raises Giac's interruption flags after the budget, unless the call ends
@@ -356,12 +389,29 @@ private:
 
 std::mutex engine; // one call at a time, process-wide
 
+// ----------------------------------------------------------------- repeatable
+// Giac draws random numbers inside a computation, not only in rand(): an
+// algebraic extension with parameters picks its root at random parameter
+// values, and the root it picks can change the answer.  The generator lives
+// in the context and goes on from call to call, so a long-lived session
+// would answer one question by what it was asked before.  A repeatable call
+// starts from the state of the first context the process made, the same in
+// every session and every process.
+const tinymt32_t &first_random_state(giac::context *ctx)
+{
+    static const tinymt32_t state = *giac::rand_seed(ctx);
+    return state;
+}
+
 } // namespace
 
 struct gf_session {
     giac::context *ctx = nullptr;
     int digits = 12;
     long timeout_ms = 20000;
+    bool repeatable = true;
+    WarningBuffer warnings;
+    std::ostream log{&warnings};
     std::atomic<bool> running{false};
     std::atomic<bool> stopped{false};
 
@@ -369,8 +419,9 @@ struct gf_session {
     {
         delete ctx;
         ctx = new giac::context;
+        first_random_state(ctx);
         giac::decimal_digits(digits, ctx);
-        giac::logptr(&null_stream, ctx);
+        giac::logptr(&log, ctx);
     }
 };
 
@@ -389,7 +440,8 @@ char *json_answer(const json &j)
 // a timeout) answers them too, so a caller reads the same shape either way.
 json skeleton(const std::string &op)
 {
-    json out{{"ok", false}, {"error", ""}, {"timeout", false}, {"ms", 0}};
+    json out{{"ok", false}, {"error", ""}, {"timeout", false}, {"ms", 0},
+             {"warnings", json::array()}};
     if (op == "eval") {
         out["answer"] = "";
         out["latex"] = "";
@@ -535,6 +587,7 @@ gf_session *gf_open(const char *options_json)
     gf_session *s = new gf_session;
     s->digits = options.value("digits", 12);
     s->timeout_ms = options.value("timeout_ms", 20000L);
+    s->repeatable = options.value("repeatable", true);
     std::lock_guard<std::mutex> lock(engine);
     s->fresh_context();
     return s;
@@ -576,8 +629,9 @@ char *gf_call(gf_session *s, const char *request_json)
         return json_answer(failure("the request is not a JSON object"));
     const std::string op = req.value("op", std::string());
     if (op == "version") {
-        json out{{"ok", true}, {"version", gf_version()}, {"error", ""},
-                 {"timeout", false}, {"ms", 0}};
+        json out = skeleton(op);
+        out["ok"] = true;
+        out["version"] = gf_version();
         return json_answer(out);
     }
     if (op != "eval" && op != "steps" && op != "analyze")
@@ -590,6 +644,9 @@ char *gf_call(gf_session *s, const char *request_json)
     giac::ctrl_c = giac::interrupted = giac::kbd_interrupted = false;
     s->stopped = false;
     s->running = true;
+    if (req.value("repeatable", s->repeatable))
+        *giac::rand_seed(s->ctx) = first_random_state(s->ctx);
+    s->warnings.clear();
     const long budget = req.value("timeout_ms", s->timeout_ms);
     const auto start = std::chrono::steady_clock::now();
     json out;
@@ -623,6 +680,7 @@ char *gf_call(gf_session *s, const char *request_json)
     } else {
         out["timeout"] = false;
     }
+    out["warnings"] = s->warnings.take();
     out["ms"] = std::chrono::duration<double, std::milli>(
                     std::chrono::steady_clock::now() - start).count();
     return json_answer(out);
