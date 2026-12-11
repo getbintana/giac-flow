@@ -36,6 +36,8 @@ static const gf_warning_row gf_warning_rows[] = {
     {"unchecked-solutions", "Warning, solution does not seem to cancel "},
     {"unchecked-solutions", "Solution may be wrong since a and b are not prime together"},
     {"unchecked-solutions", "Warning! Solving parametric inequation requires assumption on parameters"},
+    // the integer solutions of a periodic condition were not enumerated
+    {"unchecked-solutions", "Warning: unable to find "},
     // a condition Giac assumed true
     {"assumption", "Warning, assuming "},
     {"assumption", "Warning: assuming integration and sum commutes"},

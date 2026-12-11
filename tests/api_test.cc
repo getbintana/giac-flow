@@ -173,6 +173,10 @@ int main()
     r = call(s, {{"op", "eval"}, {"expr", "integrate(abs(x),x)"}});
     check(r["warnings"].size() == 1 && r["warnings"][0]["code"] == "constant-sign",
           "an antiderivative of abs holds by intervals: constant-sign", r);
+    r = call(s, {{"op", "eval"}, {"expr", "integrate(1/tan(x),x)"}});
+    check(r["warnings"].size() == 1 && r["warnings"][0]["code"] == "unchecked-solutions" &&
+              has(r["warnings"][0], "text", "integer solutions"),
+          "a periodic condition's solutions not enumerated: unchecked-solutions", r);
     r = call(s, {{"op", "steps"}, {"expr", "integrate(ln(x+sqrt(x^2+1))/(1-x^2)^(3/2),x)"}});
     bool listed = r["warnings"].is_array() && !r["warnings"].empty();
     for (const json &w : r["warnings"]) {
