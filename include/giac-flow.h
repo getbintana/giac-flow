@@ -13,7 +13,8 @@
  *   gf_close(s);
  *
  * Requests (`op`, then its fields; `timeout_ms` in any of them overrides the
- * session's):
+ * session's, and `"exact":false` keeps decimal literals as decimals: by
+ * default 0.5 is read as 1/2, as a textbook chain is exact):
  *
  *   {"op":"eval",    "expr":"...", "digits":30}   digits: an approximation
  *   {"op":"steps",   "expr":"...", "method":0}    method: a problem's other way

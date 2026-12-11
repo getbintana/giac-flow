@@ -71,9 +71,15 @@ gf_close(s);
 | `analyze` | `expr` | `lines` (`kind`, `sep`, `text`, `math`) |
 | `version` | | `version` |
 
-Every answer has `ok`, `error`, `timeout` and `ms`; `timeout_ms` in any
-request overrides the session's budget, and `gf_interrupt` stops a call
-from another thread.  A stopped call leaves the session usable: it starts
+Every answer has `ok`, `error`, `timeout` and `ms`, and a failed call
+answers its op's fields too, empty.  `timeout_ms` in any request overrides
+the session's budget, and `gf_interrupt` stops a call from another thread.
+
+`expr` is Giac syntax, read with two changes, both for a textbook's sake:
+a decimal literal is the exact fraction it names (`0.5` is `1/2`, `9.81` is
+`981/100`; `"exact": false` keeps it a decimal), and square roots in
+answers are written `sqrt(...)`, as Giac reads them back, where GeoGebra's
+Giac prints `√`.  A stopped call leaves the session usable: it starts
 again from a fresh Giac context.
 
 **Only mathematics.**  An expression is parsed, then every function it names

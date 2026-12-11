@@ -66,6 +66,19 @@ int main()
               r["answer"] == "[2*sqrt(2),sqrt(x+1),sqrt(3)/3]",
           "eval: square roots written as Giac reads them", r);
 
+    // decimals: exact by default, as typed on request
+    r = call(s, {{"op", "eval"}, {"expr", "2.5+2.5"}});
+    check(r["answer"] == "5", "a decimal is its exact fraction", r);
+    r = call(s, {{"op", "eval"}, {"expr", "subst(x^2,x,0.5)+1e-3+y1*2"}});
+    check(has(r, "answer", "251/1000") && has(r, "answer", "y1*2"),
+          "a decimal, an exponent, and a name's digits left alone", r);
+    r = call(s, {{"op", "eval"}, {"expr", "[diff(3*x^2,x), diff(5*x^3,x)]"}});
+    check(r["answer"] == "[6*x,15*x^2]", "an answer's integer products are folded", r);
+    r = call(s, {{"op", "eval"}, {"expr", "2.5+2.5"}, {"exact", false}});
+    check(r["answer"] == "5.0", "exact false keeps the decimal", r);
+    r = call(s, {{"op", "steps"}, {"expr", "diff(1.5*x^2,x)"}});
+    check(r["ok"] == true && r["answer"] == "3*x", "a decimal source's chain is exact", r);
+
     // what is not on the list, and what does not parse
     r = call(s, {{"op", "eval"}, {"expr", "read(\"/etc/hostname\")"}});
     check(r["ok"] == false && has(r, "error", "read"), "read is refused", r);

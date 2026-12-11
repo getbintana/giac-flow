@@ -13,6 +13,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <climits>
 #include <cctype>
 #include <condition_variable>
 #include <cstdlib>
@@ -131,6 +132,111 @@ bool refused(const giac::gen &g, std::string &name, int depth = 0)
     }
 }
 
+// ---------------------------------------------------------------- decimals
+// A decimal literal as the exact fraction it names: 0.5 is (1/2), 9.81 is
+// (981/100), 1e-3 is (1/1000).  A textbook chain is exact: Giac keeps a
+// decimal as a float and writes diff(1.5*x^2,x) as 1.5*2*x.  Digits inside
+// a name (y1, x2e3) and strings are left alone, and so is a literal too long
+// for 64 bits.
+std::string exact_decimals(const std::string &s)
+{
+    auto name_char = [](char c) {
+        return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
+    };
+    auto digit = [](char c) { return std::isdigit(static_cast<unsigned char>(c)) != 0; };
+    std::string out;
+    size_t i = 0;
+    while (i < s.size()) {
+        const char c = s[i];
+        if (c == '"') {
+            const size_t j = s.find('"', i + 1);
+            const size_t end = j == std::string::npos ? s.size() : j + 1;
+            out.append(s, i, end - i);
+            i = end;
+            continue;
+        }
+        const bool starts = digit(c) || (c == '.' && i + 1 < s.size() && digit(s[i + 1]));
+        if (!starts || (i > 0 && (name_char(s[i - 1]) || s[i - 1] == '.'))) {
+            // a name and its digits, whole
+            if (name_char(c)) {
+                while (i < s.size() && name_char(s[i]))
+                    out += s[i++];
+            } else {
+                out += c;
+                ++i;
+            }
+            continue;
+        }
+        const size_t start = i;
+        std::string digits;
+        long fraction = 0;
+        while (i < s.size() && digit(s[i]))
+            digits += s[i++];
+        bool dot = false;
+        if (i < s.size() && s[i] == '.') {
+            dot = true;
+            ++i;
+            while (i < s.size() && digit(s[i])) {
+                digits += s[i++];
+                ++fraction;
+            }
+        }
+        long power = 0;
+        bool exponent = false;
+        if (i < s.size() && (s[i] == 'e' || s[i] == 'E')) {
+            size_t j = i + 1;
+            long sign = 1;
+            if (j < s.size() && (s[j] == '+' || s[j] == '-'))
+                sign = s[j++] == '-' ? -1 : 1;
+            if (j < s.size() && digit(s[j])) {
+                exponent = true;
+                while (j < s.size() && digit(s[j])) {
+                    if (power < 100000)
+                        power = power * 10 + (s[j] - '0');
+                    ++j;
+                }
+                power *= sign;
+                i = j;
+            }
+        }
+        const std::string literal = s.substr(start, i - start);
+        if ((!dot && !exponent) || (i < s.size() && name_char(s[i]))) {
+            out += literal;
+            continue;
+        }
+        // digits * 10^(power - fraction), reduced
+        const long scale = power - fraction;
+        unsigned long long num = 0, den = 1;
+        bool overflow = digits.empty() || digits.size() > 18 || scale > 18 || scale < -18;
+        for (size_t k = 0; !overflow && k < digits.size(); ++k)
+            num = num * 10 + static_cast<unsigned long long>(digits[k] - '0');
+        for (long k = 0; !overflow && k < (scale < 0 ? -scale : scale); ++k) {
+            unsigned long long &v = scale > 0 ? num : den;
+            if (v > ULLONG_MAX / 10)
+                overflow = true;
+            else
+                v *= 10;
+        }
+        if (overflow) {
+            out += literal;
+            continue;
+        }
+        unsigned long long a = num, b = den;
+        while (b) {
+            const unsigned long long t = a % b;
+            a = b;
+            b = t;
+        }
+        if (a > 1) {
+            num /= a;
+            den /= a;
+        }
+        out += den == 1 ? std::to_string(num)
+                        : "(" + std::to_string(num) + "/" + std::to_string(den) + ")";
+    }
+    return out;
+}
+
 // ------------------------------------------------------------------ output
 // GeoGebra's Giac (GIAC_GGB) prints a square root as √x or √(...); Giac
 // reads, and its other builds write, sqrt(...).  Answers use the latter, so
@@ -166,6 +272,19 @@ std::string ascii_roots(const std::string &text)
 std::string printed(const giac::gen &g, giac::context *ctx)
 {
     return ascii_roots(g.print(ctx));
+}
+
+// An answer, evaluated once more: Giac returns some results with their
+// products unfolded (diff(3*x^2,x) is 3*2*x), and evaluating them again
+// folds the integers (6*x).  A rational coefficient may stay as it came
+// (integrate(3/2*x,x) is 3/2*x^2/2): folding it takes ratnormal, which
+// rewrites the whole expression.  A step chain ends in its own form.
+giac::gen answer_of(const giac::gen &g, giac::context *ctx)
+{
+    const giac::gen r = giac::eval(g, 1, ctx);
+    if (giac::is_undef(r) || (r.type != giac::_SYMB && r.type != giac::_VECT))
+        return r;
+    return giac::eval(r, 1, ctx);
 }
 
 // ----------------------------------------------------------------- silence
@@ -238,7 +357,7 @@ struct gf_session {
 
 namespace {
 
-char *answer_of(const json &j)
+char *json_answer(const json &j)
 {
     const std::string s = j.dump(-1, ' ', false, json::error_handler_t::replace);
     char *out = static_cast<char *>(std::malloc(s.size() + 1));
@@ -275,8 +394,11 @@ json failure(const std::string &message, const std::string &op = "")
 
 // The parsed expression, or a message: a syntax error, or a function not on
 // the list.
-bool parse(const std::string &text, giac::context *ctx, giac::gen &g, std::string &error)
+bool parse(const json &req, giac::context *ctx, giac::gen &g, std::string &error)
 {
+    std::string text = req.value("expr", std::string());
+    if (req.value("exact", true))
+        text = exact_decimals(text);
     giac::first_error_line(0, ctx);
     g = giac::gen(text, ctx);
     if (giac::first_error_line(ctx) > 0) {
@@ -299,7 +421,7 @@ json eval_request(const json &req, gf_session *s)
     json out = skeleton("eval");
     giac::gen g;
     std::string error;
-    if (!parse(req.value("expr", std::string()), s->ctx, g, error)) {
+    if (!parse(req, s->ctx, g, error)) {
         out["error"] = error;
         return out;
     }
@@ -308,7 +430,7 @@ json eval_request(const json &req, gf_session *s)
         const int digits = req["digits"].get<int>();
         r = giac::_evalf(giac::makesequence(g, digits), s->ctx);
     } else {
-        r = giac::eval(g, 1, s->ctx);
+        r = answer_of(g, s->ctx);
     }
     out["ok"] = !giac::is_undef(r) || giac::is_undef(g);
     out["answer"] = printed(r, s->ctx);
@@ -321,7 +443,7 @@ json steps_request(const json &req, gf_session *s)
     json out = skeleton("steps");
     giac::gen g;
     std::string error;
-    if (!parse(req.value("expr", std::string()), s->ctx, g, error)) {
+    if (!parse(req, s->ctx, g, error)) {
         out["error"] = error;
         return out;
     }
@@ -354,7 +476,7 @@ json steps_request(const json &req, gf_session *s)
     out["steps"] = ok ? list : json::array();
     out["methods"] = steps_methods;
     out["method"] = steps_method_name ? steps_method_name : "";
-    out["answer"] = printed(giac::eval(g, 1, s->ctx), s->ctx);
+    out["answer"] = printed(answer_of(g, s->ctx), s->ctx);
     return out;
 }
 
@@ -363,7 +485,7 @@ json analyze_request(const json &req, gf_session *s)
     json out = skeleton("analyze");
     giac::gen g;
     std::string error;
-    if (!parse(req.value("expr", std::string()), s->ctx, g, error)) {
+    if (!parse(req, s->ctx, g, error)) {
         out["error"] = error;
         return out;
     }
@@ -429,20 +551,20 @@ const char *gf_version(void)
 char *gf_call(gf_session *s, const char *request_json)
 {
     if (!s)
-        return answer_of(failure("no session"));
+        return json_answer(failure("no session"));
     json req = json::parse(request_json ? request_json : "", nullptr, false);
     if (req.is_discarded() || !req.is_object())
-        return answer_of(failure("the request is not a JSON object"));
+        return json_answer(failure("the request is not a JSON object"));
     const std::string op = req.value("op", std::string());
     if (op == "version") {
         json out{{"ok", true}, {"version", gf_version()}, {"error", ""},
                  {"timeout", false}, {"ms", 0}};
-        return answer_of(out);
+        return json_answer(out);
     }
     if (op != "eval" && op != "steps" && op != "analyze")
-        return answer_of(failure("unknown op '" + op + "'"));
+        return json_answer(failure("unknown op '" + op + "'"));
     if (!req.contains("expr") || !req["expr"].is_string())
-        return answer_of(failure("the request has no \"expr\" string"));
+        return json_answer(failure("the request has no \"expr\" string"));
 
     std::lock_guard<std::mutex> lock(engine);
     contextptr = s->ctx;
@@ -484,7 +606,7 @@ char *gf_call(gf_session *s, const char *request_json)
     }
     out["ms"] = std::chrono::duration<double, std::milli>(
                     std::chrono::steady_clock::now() - start).count();
-    return answer_of(out);
+    return json_answer(out);
 }
 
 } // extern "C"
