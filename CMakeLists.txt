@@ -13,15 +13,21 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
-# GIAC_FLOW_STATIC_DEPS links GMP and MPFR statically: a plugin or a
-# library shipped without them (the Bintana runtime for Windows has GMP's DLL
-# but not MPFR's) carries them inside.
-option(GIAC_FLOW_STATIC_DEPS "Link GMP and MPFR statically" OFF)
-if(GIAC_FLOW_STATIC_DEPS)
+# GIAC_FLOW_STATIC_GMP and GIAC_FLOW_STATIC_MPFR link either statically, for
+# a plugin or a library shipped where it is missing: the Bintana runtime for
+# Windows carries GMP's DLL but not MPFR's, so its plugin links MPFR in and
+# uses the runtime's GMP.  MSYS2's libmpfr.a is built against GMP's DLL
+# (__imp___gmpn_*), so there a static MPFR goes with a shared GMP.
+option(GIAC_FLOW_STATIC_GMP "Link GMP statically" OFF)
+option(GIAC_FLOW_STATIC_MPFR "Link MPFR statically" OFF)
+if(GIAC_FLOW_STATIC_GMP)
     find_library(GMP_LIBRARY NAMES libgmp.a REQUIRED)
-    find_library(MPFR_LIBRARY NAMES libmpfr.a REQUIRED)
 else()
     find_library(GMP_LIBRARY NAMES gmp REQUIRED)
+endif()
+if(GIAC_FLOW_STATIC_MPFR)
+    find_library(MPFR_LIBRARY NAMES libmpfr.a REQUIRED)
+else()
     find_library(MPFR_LIBRARY NAMES mpfr REQUIRED)
 endif()
 
