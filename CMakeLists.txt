@@ -39,7 +39,7 @@ if(UNIX)
         HAVE_SYS_TIMES_H HAVE_UNISTD_H HAVE_SYS_TIME_H HAVE_SYSCONF)
 endif()
 if(APPLE)
-    target_compile_definitions(giac-core PUBLIC DONT_USE_LIBLAPLACK)
+    target_compile_definitions(giac-core PUBLIC DONT_USE_LIBLAPLACK CLANG)
 endif()
 if(WIN32)
     target_compile_definitions(giac-core PUBLIC
@@ -51,10 +51,13 @@ endif()
 # breaks it (a segfault in factor), as its own builds know
 target_compile_options(giac-core PUBLIC -fno-strict-aliasing)
 target_compile_options(giac-core PRIVATE -w)
-if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-    # GCC 14+ makes a template body naming an undeclared function an error;
-    # libstdc++'s messages_members.h meets giacintl.h's textdomain macros
-    target_compile_options(giac-core PRIVATE -Wno-template-body)
+# giacintl.h: without HAVE_GETTEXT it claims <libintl.h> (_LIBINTL_H) and
+# defines its own gettext, and libstdc++'s <locale> (messages_members.h) then
+# finds no bindtextdomain; glibc has the real one.  On Apple it includes
+# <libintl.h>, which macOS does not have, unless CLANG says otherwise (the
+# only use of CLANG in Giac).
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_compile_definitions(giac-core PUBLIC HAVE_GETTEXT)
 endif()
 # MPFR must precede GMP
 target_link_libraries(giac-core PUBLIC ${MPFR_LIBRARY} ${GMP_LIBRARY})
