@@ -13,8 +13,17 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
-find_library(GMP_LIBRARY NAMES gmp REQUIRED)
-find_library(MPFR_LIBRARY NAMES mpfr REQUIRED)
+# GIAC_FLOW_STATIC_DEPS links GMP and MPFR statically: a plugin or a
+# library shipped without them (the Bintana runtime for Windows has GMP's DLL
+# but not MPFR's) carries them inside.
+option(GIAC_FLOW_STATIC_DEPS "Link GMP and MPFR statically" OFF)
+if(GIAC_FLOW_STATIC_DEPS)
+    find_library(GMP_LIBRARY NAMES libgmp.a REQUIRED)
+    find_library(MPFR_LIBRARY NAMES libmpfr.a REQUIRED)
+else()
+    find_library(GMP_LIBRARY NAMES gmp REQUIRED)
+    find_library(MPFR_LIBRARY NAMES mpfr REQUIRED)
+endif()
 
 set(GIAC_DIR ${CMAKE_SOURCE_DIR}/vendor/giac/src/giac)
 set(GIAC_SOURCES
