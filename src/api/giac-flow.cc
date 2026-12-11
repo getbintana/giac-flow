@@ -16,6 +16,7 @@
 #include <atomic>
 #include <chrono>
 #include <climits>
+#include <clocale>
 #include <cctype>
 #include <condition_variable>
 #include <cstdlib>
@@ -26,6 +27,11 @@
 #include <thread>
 #include <unordered_set>
 #include <vector>
+
+#include <locale.h>
+#ifdef __APPLE__
+#include <xlocale.h>
+#endif
 
 using json = nlohmann::json;
 
@@ -242,6 +248,57 @@ std::string exact_decimals(const std::string &s)
     }
     return out;
 }
+
+// ------------------------------------------------------------------ locale
+// Giac writes and reads a decimal with the C library, in the locale of the
+// thread that calls it: under a host whose locale writes a decimal comma
+// (libqalculate sets the process's) an answer would read "66,67".  A call
+// runs in the C locale on its own thread, and leaves the host's alone.
+// Giac also sets the process's LC_NUMERIC to POSIX while it reads a decimal,
+// and puts back a name that setlocale has already freed (gen.cc, in a build
+// without HAVE_LIBPTHREAD): the host's LC_NUMERIC is put back after the call.
+class CNumbers {
+public:
+    CNumbers() : host_numeric(numeric())
+    {
+#ifdef _WIN32
+        per_thread = _configthreadlocale(_ENABLE_PER_THREAD_LOCALE);
+        const char *mine = setlocale(LC_ALL, nullptr);
+        thread_locale = mine ? mine : "C";
+        setlocale(LC_ALL, "C");
+#else
+        static const locale_t c = newlocale(LC_ALL_MASK, "C", (locale_t)0);
+        previous = uselocale(c);
+#endif
+    }
+    ~CNumbers()
+    {
+#ifdef _WIN32
+        setlocale(LC_ALL, thread_locale.c_str());
+        _configthreadlocale(per_thread);
+#else
+        uselocale(previous);
+#endif
+        if (numeric() != host_numeric)
+            setlocale(LC_NUMERIC, host_numeric.c_str());
+    }
+    CNumbers(const CNumbers &) = delete;
+    CNumbers &operator=(const CNumbers &) = delete;
+
+private:
+    static std::string numeric()
+    {
+        const char *name = setlocale(LC_NUMERIC, nullptr);
+        return name ? name : "C";
+    }
+    std::string host_numeric;
+#ifdef _WIN32
+    int per_thread;
+    std::string thread_locale;
+#else
+    locale_t previous;
+#endif
+};
 
 // ------------------------------------------------------------------ output
 // GeoGebra's Giac (GIAC_GGB) prints a square root as √x or √(...); Giac
@@ -655,6 +712,7 @@ char *gf_call(gf_session *s, const char *request_json)
         return json_answer(failure("the request has no \"expr\" string"));
 
     std::lock_guard<std::mutex> lock(engine);
+    CNumbers c_numbers;
     contextptr = s->ctx;
     giac::ctrl_c = giac::interrupted = giac::kbd_interrupted = false;
     s->stopped = false;

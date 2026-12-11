@@ -10,6 +10,7 @@
 #include <nlohmann/json.hpp>
 
 #include <chrono>
+#include <clocale>
 #include <cstdio>
 #include <string>
 #include <thread>
@@ -196,6 +197,29 @@ int main()
           "a session that is not repeatable goes on drawing from call to call", again);
     r = call(s, {{"op", "version"}});
     check(r["warnings"].is_array(), "version answers the common fields", r);
+
+    // a host whose locale writes a decimal comma (libqalculate sets the
+    // process's locale) still gets Giac's decimal point, and keeps its locale
+    const char *comma[] = {"de_DE.UTF-8", "de_DE.utf8", "es_AR.UTF-8", "fr_FR.UTF-8",
+                           "German_Germany.1252", "de-DE", nullptr};
+    const char *host = nullptr;
+    for (int i = 0; comma[i] && !host; ++i)
+        if (std::setlocale(LC_ALL, comma[i]) && std::localeconv()->decimal_point[0] == ',')
+            host = comma[i];
+    if (host) {
+        r = call(s, {{"op", "eval"}, {"expr", "evalf(200/3)"}});
+        check(has(r, "answer", "66.6666") && !has(r, "answer", ","),
+              std::string("a decimal point under ") + host, r);
+        r = call(s, {{"op", "eval"}, {"expr", "1.5*3"}, {"exact", false}});
+        check(r["answer"] == "4.5", std::string("a decimal read and written under ") + host, r);
+        r = call(s, {{"op", "eval"}, {"expr", "evalf(2^64)"}});
+        check(has(r, "answer", "e+19") && !has(r, "answer", ","),
+              std::string("an exponent under ") + host, r);
+        check(std::localeconv()->decimal_point[0] == ',', "the host keeps its locale");
+        std::setlocale(LC_ALL, "C");
+    } else {
+        std::printf("skip  no locale with a decimal comma on this system\n");
+    }
     gf_close(s);
     gf_close(nullptr);
 

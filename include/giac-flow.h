@@ -51,6 +51,9 @@
  * context (definitions do not leak between sessions; assignments are not on
  * the list anyway).  gf_interrupt may be called from any thread.
  *
+ * A call writes and reads decimals with a point, in the C locale on the
+ * calling thread, and leaves the host's locale as it found it.
+ *
  * Giac draws random numbers inside a computation (an algebraic extension
  * with parameters picks its root at random values, and the pick can change
  * the answer).  A repeatable call, the default, starts Giac's generator from

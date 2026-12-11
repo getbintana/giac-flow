@@ -89,6 +89,12 @@ failed call answers its op's fields too, empty.  `timeout_ms` in any request
 overrides the session's budget, and `gf_interrupt` stops a call from another
 thread.
 
+**A decimal point.**  A call writes and reads decimals in the C locale, on
+its own thread only, whatever the host's locale (libqalculate, for one, sets
+the process's, and a decimal comma would give `66,67`).  Giac sets the
+process's `LC_NUMERIC` while it reads a decimal; the call puts the host's
+back.
+
 **One question, one answer.**  Giac draws random numbers inside a
 computation: an algebraic extension with parameters picks its root at random
 parameter values, and the pick can flip a term's sign
