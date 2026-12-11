@@ -39,7 +39,10 @@ if(UNIX)
         HAVE_SYS_TIMES_H HAVE_UNISTD_H HAVE_SYS_TIME_H HAVE_SYSCONF)
 endif()
 if(APPLE)
-    target_compile_definitions(giac-core PUBLIC DONT_USE_LIBLAPLACK CLANG)
+    # vecteur.cc turns LAPACK on for every Apple build unless
+    # DONT_USE_LIBLAPACK (GeoGebra's CMakeLists spells it LAPLACK, which does
+    # nothing) and then includes f2c.h; Giac's own linear algebra is used
+    target_compile_definitions(giac-core PUBLIC DONT_USE_LIBLAPACK CLANG)
 endif()
 if(WIN32)
     target_compile_definitions(giac-core PUBLIC
