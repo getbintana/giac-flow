@@ -107,6 +107,10 @@ int main()
                     std::chrono::steady_clock::now() - t0).count();
     check(r["ok"] == false && r["timeout"] == true && ms < 2000,
           "a timeout stops ifactor(2^199-1) (" + std::to_string((int)ms) + " ms)", r);
+    r = call(s, {{"op", "steps"}, {"expr", "ifactor(2^199-1)"}, {"timeout_ms", 100}});
+    check(r["timeout"] == true && r["steps"].is_array() && r["steps"].empty() &&
+              r.contains("methods") && r.contains("answer"),
+          "a stopped steps call answers the steps' fields, empty", r);
     r = call(s, {{"op", "eval"}, {"expr", "2+2"}});
     check(r["answer"] == "4", "after a timeout the session works", r);
 

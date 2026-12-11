@@ -247,9 +247,30 @@ char *answer_of(const json &j)
     return out;
 }
 
-json failure(const std::string &message)
+// An answer's fields for its op, empty: a failed call (a refusal, an error,
+// a timeout) answers them too, so a caller reads the same shape either way.
+json skeleton(const std::string &op)
 {
-    return json{{"ok", false}, {"error", message}, {"timeout", false}, {"ms", 0}};
+    json out{{"ok", false}, {"error", ""}, {"timeout", false}, {"ms", 0}};
+    if (op == "eval") {
+        out["answer"] = "";
+        out["latex"] = "";
+    } else if (op == "steps") {
+        out["answer"] = "";
+        out["steps"] = json::array();
+        out["methods"] = 0;
+        out["method"] = "";
+    } else if (op == "analyze") {
+        out["lines"] = json::array();
+    }
+    return out;
+}
+
+json failure(const std::string &message, const std::string &op = "")
+{
+    json out = skeleton(op);
+    out["error"] = message;
+    return out;
 }
 
 // The parsed expression, or a message: a syntax error, or a function not on
@@ -275,7 +296,7 @@ bool parse(const std::string &text, giac::context *ctx, giac::gen &g, std::strin
 
 json eval_request(const json &req, gf_session *s)
 {
-    json out{{"ok", false}, {"answer", ""}, {"latex", ""}, {"error", ""}};
+    json out = skeleton("eval");
     giac::gen g;
     std::string error;
     if (!parse(req.value("expr", std::string()), s->ctx, g, error)) {
@@ -297,8 +318,7 @@ json eval_request(const json &req, gf_session *s)
 
 json steps_request(const json &req, gf_session *s)
 {
-    json out{{"ok", false}, {"answer", ""}, {"steps", json::array()},
-             {"methods", 0}, {"method", ""}, {"error", ""}};
+    json out = skeleton("steps");
     giac::gen g;
     std::string error;
     if (!parse(req.value("expr", std::string()), s->ctx, g, error)) {
@@ -340,7 +360,7 @@ json steps_request(const json &req, gf_session *s)
 
 json analyze_request(const json &req, gf_session *s)
 {
-    json out{{"ok", false}, {"lines", json::array()}, {"error", ""}};
+    json out = skeleton("analyze");
     giac::gen g;
     std::string error;
     if (!parse(req.value("expr", std::string()), s->ctx, g, error)) {
@@ -443,7 +463,7 @@ char *gf_call(gf_session *s, const char *request_json)
             else
                 out = analyze_request(req, s);
         } catch (const std::exception &e) {
-            out = failure(e.what());
+            out = failure(e.what(), op);
         }
         alarm.stop();
         hit = alarm.hit() || s->stopped;
@@ -456,7 +476,8 @@ char *gf_call(gf_session *s, const char *request_json)
         s->fresh_context();
         out = failure(s->stopped ? "interrupted"
                                  : "the engine did not finish within " +
-                                       std::to_string(budget) + " ms");
+                                       std::to_string(budget) + " ms",
+                      op);
         out["timeout"] = true;
     } else {
         out["timeout"] = false;
