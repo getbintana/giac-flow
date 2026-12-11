@@ -74,6 +74,8 @@ int main()
           "a decimal, an exponent, and a name's digits left alone", r);
     r = call(s, {{"op", "eval"}, {"expr", "[diff(3*x^2,x), diff(5*x^3,x)]"}});
     check(r["answer"] == "[6*x,15*x^2]", "an answer's integer products are folded", r);
+    r = call(s, {{"op", "eval"}, {"expr", "propfrac(200/3)"}});
+    check(r["answer"] == "66+2/3", "a form asked for is kept: propfrac(200/3)", r);
     r = call(s, {{"op", "eval"}, {"expr", "2.5+2.5"}, {"exact", false}});
     check(r["answer"] == "5.0", "exact false keeps the decimal", r);
     r = call(s, {{"op", "steps"}, {"expr", "diff(1.5*x^2,x)"}});

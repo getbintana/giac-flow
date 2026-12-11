@@ -274,15 +274,30 @@ std::string printed(const giac::gen &g, giac::context *ctx)
     return ascii_roots(g.print(ctx));
 }
 
-// An answer, evaluated once more: Giac returns some results with their
-// products unfolded (diff(3*x^2,x) is 3*2*x), and evaluating them again
-// folds the integers (6*x).  A rational coefficient may stay as it came
-// (integrate(3/2*x,x) is 3/2*x^2/2): folding it takes ratnormal, which
-// rewrites the whole expression.  A step chain ends in its own form.
+// Whether g asks for a derivative or an antiderivative (or is a list of
+// requests one of which does): Giac returns those with their products
+// unfolded (diff(3*x^2,x) is 3*2*x).
+bool unfolds(const giac::gen &g)
+{
+    if (g.type == giac::_VECT) {
+        for (const giac::gen &e : *g._VECTptr)
+            if (unfolds(e))
+                return true;
+        return false;
+    }
+    return g.is_symb_of_sommet(giac::at_derive) || g.is_symb_of_sommet(giac::at_integrate);
+}
+
+// An answer.  A derivative's or an integral's is evaluated once more, which
+// folds its integers (3*2*x is 6*x); no other is, since that would undo a
+// form asked for (propfrac(200/3) is 66+2/3, which evaluates to 200/3).  A
+// rational coefficient may stay as it came (integrate(3/2*x,x) is
+// 3/2*x^2/2): folding it takes ratnormal, which rewrites the whole
+// expression.  A step chain ends in its own form.
 giac::gen answer_of(const giac::gen &g, giac::context *ctx)
 {
     const giac::gen r = giac::eval(g, 1, ctx);
-    if (giac::is_undef(r) || (r.type != giac::_SYMB && r.type != giac::_VECT))
+    if (giac::is_undef(r) || !unfolds(g))
         return r;
     return giac::eval(r, 1, ctx);
 }
