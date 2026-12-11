@@ -25,7 +25,7 @@ else()
     find_library(MPFR_LIBRARY NAMES mpfr REQUIRED)
 endif()
 
-set(GIAC_DIR ${CMAKE_SOURCE_DIR}/vendor/giac/src/giac)
+set(GIAC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/vendor/giac/src/giac)
 set(GIAC_SOURCES
     alg_ext.cc cocoa.cc csturm.cc derive.cc desolve.cc ezgcd.cc
     freeglut_stroke_roman.c gauss.cc gausspol.cc gen.cc global.cc help.cc
@@ -92,7 +92,7 @@ target_compile_definitions(giac-flow-engine PUBLIC FLOWCE_STEPS FLOWCE_SERIES FL
 find_package(Threads REQUIRED)
 target_link_libraries(giac-flow-engine PUBLIC giac-core Threads::Threads)
 
-execute_process(COMMAND git -C ${CMAKE_SOURCE_DIR}/vendor/giac rev-parse --short HEAD
+execute_process(COMMAND git -C ${CMAKE_CURRENT_SOURCE_DIR}/vendor/giac rev-parse --short HEAD
                 OUTPUT_VARIABLE GIAC_COMMIT OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
 if(NOT GIAC_COMMIT)
     set(GIAC_COMMIT "unknown")
@@ -120,10 +120,10 @@ target_compile_definitions(giacflow PRIVATE GIAC_FLOW_SHARED_BUILD)
 set_target_properties(giacflow PROPERTIES CXX_VISIBILITY_PRESET hidden)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_link_options(giacflow PRIVATE "LINKER:--exclude-libs,ALL"
-        "LINKER:--version-script=${CMAKE_SOURCE_DIR}/src/api/giacflow.map")
+        "LINKER:--version-script=${CMAKE_CURRENT_SOURCE_DIR}/src/api/giacflow.map")
 elseif(APPLE)
     target_link_options(giacflow PRIVATE
-        "LINKER:-exported_symbols_list,${CMAKE_SOURCE_DIR}/src/api/giacflow.exports")
+        "LINKER:-exported_symbols_list,${CMAKE_CURRENT_SOURCE_DIR}/src/api/giacflow.exports")
 endif()
 
 add_executable(giac-steps tools/giac-steps.cc)
