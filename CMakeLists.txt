@@ -58,3 +58,23 @@ target_link_libraries(giac-core PUBLIC ${MPFR_LIBRARY} ${GMP_LIBRARY})
 
 add_executable(giac-eval tools/giac-eval.cc)
 target_link_libraries(giac-eval PRIVATE giac-core)
+
+# The step engine: FlowCE's src/steps.cc and src/analyze.cc (tommyb3ll,
+# GPL-3.0), ported to the desktop Giac; src/steps/README.md says from where
+# and what changed.
+add_library(giac-flow STATIC
+    src/steps/steps.cc
+    src/steps/analyze.cc
+    src/steps/implicitdiff.cc
+    src/steps/answer.cc
+    src/steps/khicas_compat.cc
+    src/steps/xcas_compat.cc)
+target_include_directories(giac-flow PUBLIC src/steps src/compat)
+target_compile_definitions(giac-flow PUBLIC FLOWCE_STEPS FLOWCE_SERIES FLOWCE_VECTORS)
+target_link_libraries(giac-flow PUBLIC giac-core)
+# implicitdiff registers itself with Giac's parser at start: keep it linked
+target_link_options(giac-flow INTERFACE
+    "LINKER:--whole-archive" $<TARGET_FILE:giac-flow> "LINKER:--no-whole-archive")
+
+add_executable(giac-steps tools/giac-steps.cc)
+target_link_libraries(giac-steps PRIVATE giac-flow)
