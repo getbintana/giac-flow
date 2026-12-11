@@ -97,10 +97,28 @@ The generator lives in the session's context, so a long-lived session would
 answer a question by what it was asked before.  A call is repeatable by
 default: it starts the generator from the state of the process's first
 context, the same in every session and every process.  `"repeatable": false`,
-for a session or a request, lets it go on from call to call.  Whatever Giac
-writes that starts with `Warning` comes back in `warnings`
-(`"Warning, choosing root of ... at parameters values [7]"`): the answer
-rests on that choice, and a caller may check it numerically.
+for a session or a request, lets it go on from call to call.
+
+**Warnings.**  What Giac's log says an answer rests on comes back in
+`warnings`, as `{"code": "root-choice", "text": "Warning, choosing root of
+... at parameters values [7]"}`: the code is the contract, the text is
+Giac's line for a person.  A caller may check such an answer numerically
+or say so.
+
+| code | the answer rests on |
+|---|---|
+| `root-choice` | a root of a polynomial with parameters chosen at sample parameter values |
+| `root-sign` | a root's sign checked at sample values |
+| `constant-sign` | `abs` or `sign` integrated as constant by intervals |
+| `discontinuity` | an antiderivative that is not continuous everywhere |
+| `unchecked-solutions` | solutions not substituted back, or possibly missed |
+| `assumption` | a condition Giac assumed true |
+| `approximate` | floating point inside an exact answer |
+| `other` | a Giac warning with no code of its own |
+
+`src/api/warnings.h` maps Giac's messages to the codes; a code is added,
+never renamed, and `tests/api.sh` fails when an update of Giac rewords a
+message the map reads.
 
 `expr` is Giac syntax, read with two changes, both for a textbook's sake:
 a decimal literal is the exact fraction it names (`0.5` is `1/2`, `9.81` is

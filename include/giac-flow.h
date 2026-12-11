@@ -22,8 +22,21 @@
  *   {"op":"version"}
  *
  * Every answer has "ok", "error" (empty when ok), "timeout", "ms" and
- * "warnings" (the lines Giac wrote that start "Warning", such as a root it
- * chose at random parameter values: the answer rests on that choice); eval
+ * "warnings": [{code, text}], what Giac's log said the answer rests on
+ * (text is Giac's line, for a person; code is the contract).  The codes:
+ *
+ *   root-choice          a root of a polynomial with parameters was chosen
+ *                        at sample parameter values; the branch may be wrong
+ *   root-sign            a root's sign was checked at sample values
+ *   constant-sign        abs or sign integrated as constant by intervals
+ *   discontinuity        the antiderivative is not continuous everywhere
+ *   unchecked-solutions  solutions not substituted back, or possibly missed
+ *   assumption           a condition assumed true
+ *   approximate          the exact answer went through floating point
+ *   other                a Giac warning that has no code of its own
+ *
+ * A code is added, never renamed (src/api/warnings.h maps Giac's messages to
+ * them); eval
  * adds "answer" and "latex"; steps adds "answer", "steps" ([{title, formula,
  * math, depth}]), "methods" and "method"; analyze adds "lines" ([{kind,
  * sep, text, math}], see src/steps/analyze.h).  "expr" is Giac syntax.

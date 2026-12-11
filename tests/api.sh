@@ -44,6 +44,22 @@ else
     fail "server: last answer $(printf '%s\n' "$answers" | tail -n 1 | head -c 200)"
 fi
 
+# every message a warning code is read from is still in Giac's sources: an
+# update of Giac that rewords one fails here instead of losing the code
+here=$(cd "$(dirname "$0")/.." && pwd)
+giac="$here/vendor/giac/src/giac/cpp"
+missing=""
+rows=0
+while IFS= read -r start; do
+    rows=$((rows + 1))
+    grep -qF -- "\"$start" "$giac"/*.cc || missing="$missing [$start]"
+done < <(sed -n 's/^ *{"[a-z-]*", "\(.*\)"},$/\1/p' "$here/src/api/warnings.h")
+if [ "$rows" -gt 0 ] && [ -z "$missing" ]; then
+    ok "warning codes: all $rows messages are in Giac's sources"
+else
+    fail "warning codes: $rows rows; not in Giac's sources:$missing"
+fi
+
 # the shared library's exports
 case "$system" in
     Linux*)  lib="$BUILD/libgiacflow.so"

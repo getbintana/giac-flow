@@ -5,6 +5,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "giac-flow.h"
+#include "../src/api/warnings.h"
 
 #include <nlohmann/json.hpp>
 
@@ -166,10 +167,21 @@ int main()
     check(first["ok"] == true && r["answer"] == first["answer"] &&
               other["answer"] == first["answer"],
           "a repeatable call answers alike after other calls and in another session", r);
-    check(first["warnings"].size() == 1 &&
-              first["warnings"][0].get<std::string>().find("choosing root") !=
-                  std::string::npos,
-          "the answer says Giac chose a root at random", first);
+    check(first["warnings"].size() == 1 && first["warnings"][0]["code"] == "root-choice" &&
+              has(first["warnings"][0], "text", "choosing root"),
+          "the answer says Giac chose a root at random: root-choice", first);
+    r = call(s, {{"op", "eval"}, {"expr", "integrate(abs(x),x)"}});
+    check(r["warnings"].size() == 1 && r["warnings"][0]["code"] == "constant-sign",
+          "an antiderivative of abs holds by intervals: constant-sign", r);
+    r = call(s, {{"op", "steps"}, {"expr", "integrate(ln(x+sqrt(x^2+1))/(1-x^2)^(3/2),x)"}});
+    bool listed = r["warnings"].is_array() && !r["warnings"].empty();
+    for (const json &w : r["warnings"]) {
+        bool found = false;
+        for (const char *code : gf_warning_codes)
+            found = found || w["code"] == code;
+        listed = listed && found && w["text"].is_string();
+    }
+    check(listed, "every warning has a code from the list, and its text", r);
     r = call(s, {{"op", "eval"}, {"expr", "2+2"}});
     check(r["warnings"].is_array() && r["warnings"].empty(), "no warning, an empty list", r);
     t = gf_open("{\"repeatable\":false}");

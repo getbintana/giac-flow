@@ -6,6 +6,7 @@
 
 #include "analyze.h"
 #include "steps.h"
+#include "warnings.h"
 
 #include <giac.h>
 
@@ -309,17 +310,26 @@ giac::gen answer_of(const giac::gen &g, giac::context *ctx)
 
 // ----------------------------------------------------------------- warnings
 // Giac writes progress ("Trying integration by part") and warnings to the
-// context's log.  The progress is dropped; a line that starts "Warning" is
-// kept for the answer, since it may say the answer rests on a choice Giac
-// made ("Warning, choosing root of ... at parameters values ...").
+// context's log.  The progress is dropped; a warning is kept for the answer
+// as {code, text}, its code from the list in warnings.h, since it may say
+// the answer rests on something Giac did not prove ("Warning, choosing root
+// of ... at parameters values ...").
+const char *warning_code(const std::string &line)
+{
+    for (const gf_warning_row &row : gf_warning_rows)
+        if (line.compare(0, std::strlen(row.start), row.start) == 0)
+            return row.code;
+    return line.compare(0, 7, "Warning") == 0 ? "other" : nullptr;
+}
+
 class WarningBuffer : public std::streambuf {
 public:
     void clear()
     {
         line_.clear();
-        kept_.clear();
+        kept_ = json::array();
     }
-    std::vector<std::string> take()
+    json take()
     {
         end_line();
         return kept_;
@@ -338,13 +348,18 @@ protected:
 private:
     void end_line()
     {
-        if (line_.compare(0, 7, "Warning") == 0 && kept_.size() < 20 &&
-            std::find(kept_.begin(), kept_.end(), line_) == kept_.end())
-            kept_.push_back(line_);
+        const size_t first = line_.find_first_not_of(" \t");
+        const std::string line = first == std::string::npos ? "" : line_.substr(first);
         line_.clear();
+        const char *code = warning_code(line);
+        if (!code || kept_.size() >= 20)
+            return;
+        const json warning{{"code", code}, {"text", line}};
+        if (std::find(kept_.begin(), kept_.end(), warning) == kept_.end())
+            kept_.push_back(warning);
     }
     std::string line_;
-    std::vector<std::string> kept_;
+    json kept_ = json::array();
 };
 
 // ----------------------------------------------------------------- timeout
