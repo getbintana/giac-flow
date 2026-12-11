@@ -13,6 +13,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <cctype>
 #include <condition_variable>
 #include <cstdlib>
 #include <cstring>
@@ -128,6 +129,43 @@ bool refused(const giac::gen &g, std::string &name, int depth = 0)
     default:
         return false;
     }
+}
+
+// ------------------------------------------------------------------ output
+// GeoGebra's Giac (GIAC_GGB) prints a square root as √x or √(...); Giac
+// reads, and its other builds write, sqrt(...).  Answers use the latter, so
+// a caller can hand them back to Giac, or read them as Giac syntax.
+std::string ascii_roots(const std::string &text)
+{
+    static const std::string root = "\xE2\x88\x9A"; // √ in UTF-8
+    std::string out;
+    out.reserve(text.size() + 16);
+    size_t i = 0;
+    while (i < text.size()) {
+        if (text.compare(i, root.size(), root) != 0) {
+            out += text[i++];
+            continue;
+        }
+        i += root.size();
+        if (i < text.size() && text[i] == '(') {
+            out += "sqrt(";
+            ++i;
+            continue;
+        }
+        // √2, √x: a number or a name, without parentheses
+        size_t j = i;
+        while (j < text.size() &&
+               (std::isalnum(static_cast<unsigned char>(text[j])) || text[j] == '_' || text[j] == '.'))
+            ++j;
+        out += "sqrt(" + text.substr(i, j - i) + ")";
+        i = j;
+    }
+    return out;
+}
+
+std::string printed(const giac::gen &g, giac::context *ctx)
+{
+    return ascii_roots(g.print(ctx));
 }
 
 // ----------------------------------------------------------------- silence
@@ -252,7 +290,7 @@ json eval_request(const json &req, gf_session *s)
         r = giac::eval(g, 1, s->ctx);
     }
     out["ok"] = !giac::is_undef(r) || giac::is_undef(g);
-    out["answer"] = r.print(s->ctx);
+    out["answer"] = printed(r, s->ctx);
     out["latex"] = giac::gen2tex(r, s->ctx);
     return out;
 }
@@ -289,14 +327,14 @@ json steps_request(const json &req, gf_session *s)
         const char *formula = steps_formula(st);
         list.push_back({{"title", title ? title : ""},
                         {"formula", formula ? formula : ""},
-                        {"math", steps_math(st, s->ctx).print(s->ctx)},
+                        {"math", printed(steps_math(st, s->ctx), s->ctx)},
                         {"depth", st.depth}});
     }
     out["ok"] = ok;
     out["steps"] = ok ? list : json::array();
     out["methods"] = steps_methods;
     out["method"] = steps_method_name ? steps_method_name : "";
-    out["answer"] = giac::eval(g, 1, s->ctx).print(s->ctx);
+    out["answer"] = printed(giac::eval(g, 1, s->ctx), s->ctx);
     return out;
 }
 
@@ -314,7 +352,7 @@ json analyze_request(const json &req, gf_session *s)
     json list = json::array();
     for (const an_line &l : lines)
         list.push_back({{"kind", l.kind}, {"sep", l.sep},
-                        {"text", l.text ? l.text : ""}, {"math", l.math}});
+                        {"text", l.text ? l.text : ""}, {"math", ascii_roots(l.math)}});
     out["ok"] = why == nullptr;
     out["error"] = why ? why : "";
     out["lines"] = list;

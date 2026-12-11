@@ -60,8 +60,11 @@ int main()
               has(r, "answer", "0.666666666666666666666666666667e2"),
           "eval: 30 digits", r);
     r = call(s, {{"op", "eval"}, {"expr", "factor(x^10-1)"}});
-    check(has(r, "answer", "√5") || has(r, "answer", "sqrt(5)"),
-          "eval: factor keeps the roots outside the steps", r);
+    check(has(r, "answer", "sqrt(5)"), "eval: factor keeps the roots outside the steps", r);
+    r = call(s, {{"op", "eval"}, {"expr", "[sqrt(8), sqrt(x+1), 1/sqrt(3)]"}});
+    check(r["answer"] == "[2*sqrt(2),sqrt(x+1),1/sqrt(3)]" ||
+              r["answer"] == "[2*sqrt(2),sqrt(x+1),sqrt(3)/3]",
+          "eval: square roots written as Giac reads them", r);
 
     // what is not on the list, and what does not parse
     r = call(s, {{"op", "eval"}, {"expr", "read(\"/etc/hostname\")"}});
@@ -87,8 +90,7 @@ int main()
     r = call(s, {{"op", "steps"}, {"expr", "factor(x^10-1)"}});
     check(r["ok"] == true, "steps: x^10-1 factored over the rationals", r);
     r = call(s, {{"op", "eval"}, {"expr", "factor(x^10-1)"}});
-    check(has(r, "answer", "√5") || has(r, "answer", "sqrt(5)"),
-          "steps: withsqrt is back after a factor", r);
+    check(has(r, "answer", "sqrt(5)"), "steps: withsqrt is back after a factor", r);
     r = call(s, {{"op", "steps"}, {"expr", "limit((1+1/x)^x,x,+infinity)"}});
     check(r["ok"] == true, "steps: an overflow at a sample point is undef", r);
     r = call(s, {{"op", "steps"}, {"expr", "read(\"/etc/hostname\")"}});
@@ -126,7 +128,7 @@ int main()
     // two sessions
     gf_session *t = gf_open(nullptr);
     r = call(t, {{"op", "eval"}, {"expr", "sqrt(8)"}});
-    check(has(r, "answer", "2*√2") || has(r, "answer", "2*sqrt(2)"), "a second session", r);
+    check(r["answer"] == "2*sqrt(2)", "a second session", r);
     gf_close(t);
     gf_close(s);
     gf_close(nullptr);
