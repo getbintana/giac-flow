@@ -6,7 +6,7 @@
 # Institut Fourier), unmodified, at a pinned commit.  Its only prerequisites
 # are GMP and MPFR.  The source list and the definitions follow its own
 # CMakeLists.txt, which GeoGebra builds for Linux, macOS and Windows.
-cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.24)
 project(giac-flow CXX C)
 
 set(CMAKE_CXX_STANDARD 17)
@@ -37,6 +37,9 @@ target_compile_definitions(giac-core PUBLIC
 if(UNIX)
     target_compile_definitions(giac-core PUBLIC
         HAVE_SYS_TIMES_H HAVE_UNISTD_H HAVE_SYS_TIME_H HAVE_SYSCONF)
+endif()
+if(APPLE)
+    target_compile_definitions(giac-core PUBLIC DONT_USE_LIBLAPLACK)
 endif()
 if(WIN32)
     target_compile_definitions(giac-core PUBLIC
@@ -72,9 +75,8 @@ add_library(giac-flow STATIC
 target_include_directories(giac-flow PUBLIC src/steps src/compat)
 target_compile_definitions(giac-flow PUBLIC FLOWCE_STEPS FLOWCE_SERIES FLOWCE_VECTORS)
 target_link_libraries(giac-flow PUBLIC giac-core)
-# implicitdiff registers itself with Giac's parser at start: keep it linked
-target_link_options(giac-flow INTERFACE
-    "LINKER:--whole-archive" $<TARGET_FILE:giac-flow> "LINKER:--no-whole-archive")
 
 add_executable(giac-steps tools/giac-steps.cc)
-target_link_libraries(giac-steps PRIVATE giac-flow)
+# implicitdiff registers itself with Giac's parser at start, and nothing calls
+# it by name: the whole archive is linked, or the linker leaves it out
+target_link_libraries(giac-steps PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,giac-flow>")

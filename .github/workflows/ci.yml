@@ -1,0 +1,82 @@
+# giac-flow on Linux, macOS and Windows: build Giac and the step engine,
+# then run tests/smoke.sh.  Every finding is also an annotation, so a run can
+# be read without signing in.
+name: ci
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - name: Prerequisites
+        run: sudo apt-get update -q && sudo apt-get install -y -q libgmp-dev libmpfr-dev ninja-build
+      - name: Build
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          start=$(date +%s)
+          cmake --build build
+          echo "::notice title=linux build::$(( $(date +%s) - start )) s, $(c++ --version | head -1); giac-steps $(du -h build/giac-steps | cut -f1); links $(ldd build/giac-steps | awk '{print $1}' | grep -vE 'vdso|ld-linux' | tr '\n' ' ')"
+      - name: Smoke test
+        run: tests/smoke.sh build | tee smoke.log; tests/ci-annotate.sh linux smoke.log
+
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - name: Prerequisites
+        run: brew install gmp mpfr ninja
+      - name: Build
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+                -DCMAKE_PREFIX_PATH="$(brew --prefix)"
+          start=$(date +%s)
+          cmake --build build
+          echo "::notice title=macos build::$(( $(date +%s) - start )) s, $(uname -m), $(c++ --version | head -1); giac-steps $(du -h build/giac-steps | cut -f1); links $(otool -L build/giac-steps | tail -n +2 | awk '{print $1}' | xargs -n1 basename | tr '\n' ' ')"
+      - name: Smoke test
+        run: tests/smoke.sh build | tee smoke.log; tests/ci-annotate.sh macos smoke.log
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      # UCRT64: the toolchain the Bintana runtime for Windows is built with
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-gmp
+            mingw-w64-ucrt-x86_64-mpfr
+      - name: Build
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          start=$(date +%s)
+          if cmake --build build -- -k 0 > build.log 2>&1; then
+            echo "::notice title=windows build::$(( $(date +%s) - start )) s, $(g++ --version | head -1); giac-steps.exe $(du -h build/giac-steps.exe | cut -f1); imports $(objdump -p build/giac-steps.exe | grep 'DLL Name' | awk '{print $3}' | tr '\n' ' ')"
+          else
+            echo "::error title=windows build::$(grep -E 'error:|undefined reference' build.log | sed -E 's|^.*/vendor/giac/src/giac/||; s|^.*/src/steps/||' | sort -u | head -12 | tr -d '\r' | tr '\n' ' ' | cut -c1-3000)"
+            tail -n 60 build.log
+            exit 1
+          fi
+      - name: Smoke test
+        run: tests/smoke.sh build | tee smoke.log; tests/ci-annotate.sh windows smoke.log
