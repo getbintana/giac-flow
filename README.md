@@ -23,16 +23,28 @@ Early.  What builds today:
 git submodule update --init
 cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
 cmake --build build -j
-build/giac-eval "factor(x^12-1)" "evalf(200/3,30)"
+build/giac-flow-eval "factor(x^12-1)" "evalf(200/3,30)"
 ```
 
-`giac-core` is Giac as a static library; `giac-eval` evaluates its
+`giac-core` is Giac as a static library; `giac-flow-eval` evaluates its
 arguments, one line each, with the time each took.  `giac-flow` is the step
-engine (`src/steps`, see its README) and `giac-steps -S -e EXPR` prints a
-problem's steps in the format of FlowCE's host driver, so the step corpus of
-`bintana-giac-flow` runs against it unchanged.
+engine (`src/steps`, see its README) behind the C API, and
+`giac-flow-steps -S -e EXPR` prints a problem's steps through that API in the
+format of FlowCE's host driver (`-p` evaluates), for the step corpus.
 
-Measured on that corpus (195 problems), against FlowCE's calculator build:
+## The step corpus
+
+`corpus/` is the measured coverage: 195 school and university exercises
+(derivatives, integrals, limits, series, sums, equations, factorisations), a
+runner and two checkers, one for each line's identity and one for the chain
+(it starts at its operation, ends at the answer, claims nothing the answer
+contradicts).  `tests/corpus.sh` runs all of it against floors, in the Linux
+and macOS CI: 181 problems with steps, 785 identity lines proved and none
+wrong, no chain problem, and the one known wrong chain (`corpus/known.txt`:
+a quintic's "no real solution" beside its real root) caught.  See
+[corpus/README.md](corpus/README.md) and [corpus/RESULTS.md](corpus/RESULTS.md).
+
+Against FlowCE's calculator build, on the same corpus:
 
 | | |
 |---|---:|
@@ -45,9 +57,9 @@ Measured on that corpus (195 problems), against FlowCE's calculator build:
 | steps gained | 1 |
 
 Every displayed identity checked with the calculator's Giac as the oracle:
-779 pass, 96 unproved, **0 wrong** (the calculator build: 785, 96, 0); chain
-checks: **0 problems** (the calculator build: 2, a "no real solution" claim
-beside the real root of x^5-x+1).
+779 pass, 96 unproved, **0 wrong** (the calculator build: 785, 96, 0).  Of
+the calculator's two known wrong chains, `dsolve` gets no steps here; the
+quintic's claim is still there, and the chain checker catches it.
 
 ## The C API
 
@@ -102,7 +114,7 @@ Three ways to use it:
 
 `tests/api.sh` runs the API's tests (`tests/api_test.cc`), checks the server
 and the shared library's exports; CI runs it on Linux, macOS and Windows
-with `tests/smoke.sh`.
+with `tests/smoke.sh`, and `tests/corpus.sh` on Linux and macOS.
 
 ## License
 

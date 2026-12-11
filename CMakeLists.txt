@@ -80,8 +80,8 @@ endif()
 # MPFR must precede GMP
 target_link_libraries(giac-core PUBLIC ${MPFR_LIBRARY} ${GMP_LIBRARY})
 
-add_executable(giac-eval tools/giac-eval.cc)
-target_link_libraries(giac-eval PRIVATE giac-core)
+add_executable(giac-flow-eval tools/giac-flow-eval.cc)
+target_link_libraries(giac-flow-eval PRIVATE giac-core)
 
 # The step engine: FlowCE's src/steps.cc and src/analyze.cc (tommyb3ll,
 # GPL-3.0), ported to the desktop Giac; src/steps/README.md says from where
@@ -132,10 +132,10 @@ elseif(APPLE)
         "LINKER:-exported_symbols_list,${CMAKE_CURRENT_SOURCE_DIR}/src/api/giacflow.exports")
 endif()
 
-add_executable(giac-steps tools/giac-steps.cc)
-# implicitdiff registers itself with Giac's parser at start, and nothing calls
-# it by name: the whole archive is linked, or the linker leaves it out
-target_link_libraries(giac-steps PRIVATE giac-flow)
+# the C API on the command line, for the step corpus (corpus/)
+add_executable(giac-flow-steps tools/giac-flow-steps.cc)
+target_link_libraries(giac-flow-steps PRIVATE giac-flow)
+target_include_directories(giac-flow-steps PRIVATE vendor)
 
 # the library in a process of its own
 add_executable(giac-flow-server tools/giac-flow-server.cc)

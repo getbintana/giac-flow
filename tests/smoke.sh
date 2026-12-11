@@ -11,8 +11,8 @@ set -u
 BUILD=${1:-build}
 EXE=""
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EXE=.exe ;; esac
-EVAL="$BUILD/giac-eval$EXE"
-STEPS="$BUILD/giac-steps$EXE"
+EVAL="$BUILD/giac-flow-eval$EXE"
+STEPS="$BUILD/giac-flow-steps$EXE"
 failed=0
 passed=0
 

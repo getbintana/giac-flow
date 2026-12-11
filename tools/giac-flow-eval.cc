@@ -1,4 +1,4 @@
-// giac-eval -- evaluate each argument (or each stdin line) with Giac and
+// giac-flow-eval -- evaluate each argument (or each stdin line) with Giac and
 // print the answer, one line each, with the time it took.
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
