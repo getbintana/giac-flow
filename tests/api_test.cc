@@ -88,6 +88,9 @@ int main()
     check(r["ok"] == false && has(r, "error", "expr"), "expr is refused", r);
     r = call(s, {{"op", "eval"}, {"expr", "a:=3"}});
     check(r["ok"] == false && has(r, "error", "does not evaluate"), "an assignment is refused", r);
+    r = call(s, {{"op", "eval"}, {"expr", "[diff(Si(x)+Ci(x),x), integrate(sech(x),x), coth(0)+csch(1)]"}});
+    check(r["ok"] == true && has(r, "answer", "sin(x)/x") && has(r, "answer", "atan(exp(x))"),
+          "the reciprocal hyperbolic and the integral sine and cosine are on the list", r);
     r = call(s, {{"op", "eval"}, {"expr", "2+*3"}});
     check(r["ok"] == false && has(r, "error", "syntax error"), "a syntax error", r);
     r = call(s, {{"op", "nope"}});

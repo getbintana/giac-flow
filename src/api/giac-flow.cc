@@ -60,9 +60,13 @@ const std::unordered_set<std::string> &allowed()
         "sqrt", "surd", "root", "exp", "ln", "log", "log10", "logb",
         "alog10", "sin", "cos", "tan", "cot", "sec", "csc", "asin", "acos",
         "atan", "acot", "asec", "acsc", "arcsin", "arccos", "arctan",
-        "sinh", "cosh", "tanh", "asinh", "acosh", "atanh", "Gamma", "Beta",
-        "Psi", "erf", "erfc", "Zeta", "Heaviside", "Dirac", "when", "piecewise",
-        "ifte",
+        "atan2", "expm1", "log1p",
+        "sinh", "cosh", "tanh", "coth", "sech", "csch", "asinh", "acosh",
+        "atanh", "acoth", "arcsinh", "arccosh", "arctanh",
+        // special functions
+        "Gamma", "lgamma", "igamma", "ugamma", "Beta", "Psi", "Zeta", "erf",
+        "erfc", "Si", "Ci", "Ei", "LambertW",
+        "Heaviside", "Dirac", "when", "piecewise", "ifte",
         // calculus
         "diff", "derive", "deriver", "integrate", "int", "integrer", "risch",
         "limit", "limite", "sum", "product", "series", "taylor", "residue",
