@@ -42,6 +42,9 @@ namespace giac {
     // FlowCE adds implicitdiff(F, x, y) to its Giac (kmisc.cc); implicitdiff.cc
     // defines it here.
     extern const unary_function_ptr * const at_implicitdiff;
+    // csturm.h's realroot; that header's operators clash with the engine's (giac-flow:
+    // eq_factor asks whether a factor has a real root)
+    gen _realroot(const gen & g, const context * contextptr);
 }
 
 namespace xcas {

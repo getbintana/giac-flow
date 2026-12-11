@@ -4,8 +4,9 @@
 
 Engine: giac-flow, FlowCE's step engine ported to GeoGebra's desktop Giac
 (`1176b28`), through the C API (`build/giac-flow-steps`); the checkers'
-evaluations through the same library.  2026-12-11.  All five corpora, 195
-problems; `tests/corpus.sh` keeps these counts as floors.
+evaluations through the same library.  2026-12-11.  All five corpora, 197
+problems; `tests/corpus.sh` keeps these counts as floors.  The table is the
+run before `eq_factor` was fixed (195 problems); the fix is below it.
 
 | tag | problems | with steps | no steps | median steps | median ms |
 |---|---|---|---|---|---|
@@ -29,19 +30,22 @@ units 0 of 4.
   conditions, `±`, series).  The unproved are substitutions (`integrate(f,x)=
   integrate(g,u)`, true only with `u` and `du`), a formula with `abs(a)` and a
   trigonometric substitution's triangle; none is wrong.
-- **Chains** (`chains.py`): no problem on core, guide, guide2 and units; on
-  `known.txt`, the quintic's wrong chain (below).
+- **Chains** (`chains.py`): no problem.
 - **Against the calculator build** (the sections below): the same chains in 71
   problems, the same up to spacing, `√` and parentheses in 99, small textual
   differences in 12; three lost (the two `grad` exercises, an input
   convention of the calculator, and the limit
   `limit((((x-1)*sqrt(2-x))/(x^2-1))^(-(x^2+1)/(x-1)),x,1)`), one gained.
   Of the calculator's two known wrong chains, `dsolve(diff(y,x)=y,y,x)` now
-  gets no steps; `solve(x^5-x+1=0,x)` still says "No real solution from this
-  factor" beside its real root -1.1673, and `chains.py` catches it
-  (`claim-vs-answer`), as the library's `GiacFlow.Verify` does for Bintana.
-  The engine should not write that line; until it does not, the checker is
-  what stands between it and a reader.
+  gets no steps.
+- **`eq_factor` fixed**: the engine said "No real solution from this factor"
+  of every factor of degree 2 or more left after factoring over Q, which is
+  true of a quadratic and not beyond: `solve(x^5-x+1=0,x)` (root -1.1673),
+  `solve(x^3-2=0,x)` (2^(1/3)) and `solve(x^3-3*x+1=0,x)` (three roots) all
+  claimed it.  It now says it only of a factor `realroot` finds no real root
+  of, and refuses the chain otherwise.  The two cubics are in `known.txt`;
+  with them the corpus is 197 problems, 180 with steps (the quintic is
+  refused now), 785 lines proved and 87 unproved.
 - **Two blind spots found on the way**: the desktop Giac writes a solution
   list as `list[-1.16730397826]`, not `x=-1.1673`, and the library reads a
   decimal as an exact fraction, so `chains.py` saw no real root and could not

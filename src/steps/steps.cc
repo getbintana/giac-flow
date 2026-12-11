@@ -5035,9 +5035,19 @@ static NOINL bool factor_steps(const gen & input){
   if (ok && out_->size()>m && (*out_)[m].rule!=R_FPRIME && (*out_)[m].rule!=R_FPRIME2) S(R_FCHECK,SYM2(at_equal,prodq(*F_),*P0_)); // (the factors multiplied back)
   return ok && !out_->empty();
 }
-// degree 3 and more: one side, factored, each factor 0, each solved (a quadratic factor left has
-// no real root: the factoring goes as far as the real roots)
+// whether f (a polynomial in X with numeric coefficients) has a real root: realroot isolates them,
+// and an empty list is none.  An answer that is not a list counts as a root, so no claim is made.
+// (giac-flow: the factoring stops at factors over Q, not at the real roots; x^3-2 and x^5-x+1 do
+// not factor and have one.)
+static NOINL bool has_real_root(const gen & f){
+  const gen r=flow_undef_on_error([&]{ return _realroot(f,CTX); });
+  return r.type!=_VECT || !r._VECTptr->empty();
+}
+// degree 3 and more: one side, factored, each factor 0, each solved.  A factor left of degree 2 or
+// more is "no real solution" only when it has no real root; one that has (x^3-2, x^5-x+1) has no
+// textbook solution here, and the chain is refused rather than claim none.
 static NOINL bool eq_factor(const gen & L,const gen & R){
+  const size_t m=out_->size();
   gen p=evx(evs(L,R));
   if (!is_zero(R) || !written(p,L)) S(R_QSTD,p);
   if (!fac_steps(p)) return false;
@@ -5056,6 +5066,7 @@ static NOINL bool eq_factor(const gen & L,const gen & R){
     }
     else none.push_back(f);
   }
+  EACH(it,none) if (has_real_root(*it)){ cut(m); return false; }
   S(R_FZERO,txt(z));
   if (!v.empty()) S(R_FSOLVE,txt(v));
   EACH(it,none) S(R_FNOREAL,*it);

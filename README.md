@@ -39,9 +39,9 @@ format of FlowCE's host driver (`-p` evaluates), for the step corpus.
 runner and two checkers, one for each line's identity and one for the chain
 (it starts at its operation, ends at the answer, claims nothing the answer
 contradicts).  `tests/corpus.sh` runs all of it against floors, in the Linux
-and macOS CI: 181 problems with steps, 785 identity lines proved and none
-wrong, no chain problem, and the one known wrong chain (`corpus/known.txt`:
-a quintic's "no real solution" beside its real root) caught.  See
+and macOS CI: 180 of 197 problems with steps, 785 identity lines proved and
+none wrong, no chain problem, and the chains the engine once got wrong
+(`corpus/known.txt`) right or refused.  See
 [corpus/README.md](corpus/README.md) and [corpus/RESULTS.md](corpus/RESULTS.md).
 
 Against FlowCE's calculator build, on the same corpus:
@@ -58,8 +58,9 @@ Against FlowCE's calculator build, on the same corpus:
 
 Every displayed identity checked with the calculator's Giac as the oracle:
 779 pass, 96 unproved, **0 wrong** (the calculator build: 785, 96, 0).  Of
-the calculator's two known wrong chains, `dsolve` gets no steps here; the
-quintic's claim is still there, and the chain checker catches it.
+the calculator's two known wrong chains, `dsolve` gets no steps here, and
+the quintic's "no real solution" is fixed in the engine (`src/steps`), with
+two cubics that said the same.
 
 ## The C API
 

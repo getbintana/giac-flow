@@ -84,14 +84,18 @@ with no steps.  `results/` is ignored by git; a measured report is
 
 ## Status
 
-On giac-flow (`RESULTS.md`): 181 of 195 problems get steps; the line checker
-proves 785 identity clauses and leaves 89 unproved, with none wrong; the chain
-checker finds no problem outside `known.txt`.  The refusals are honest (non-elementary
+On giac-flow (`RESULTS.md`): 180 of 197 problems get steps; the line checker
+proves 785 identity clauses and leaves 87 unproved, with none wrong; the chain
+checker finds no problem.  The refusals are honest (non-elementary
 integrals, `e^x=x`, a three-variable factorisation, units), except three:
 the two `grad` exercises, which the calculator read as `diff(f,[x,y])`, and
-one limit of a power whose exponent and base both depend on `x`.  Of the two
-**known wrong chains** of the calculator build (`corpus/known.txt`), `dsolve`
-now gets no steps; the quintic still claims "no real solution" beside its real
-root, and the chain checker catches it, which `tests/corpus.sh` requires.
+one limit of a power whose exponent and base both depend on `x`.  The
+**former wrong chains** (`corpus/known.txt`) are refused: `dsolve` gets no
+steps, and so do `x^5-x+1=0`, `x^3-2=0` and `x^3-3x+1=0`, of which FlowCE's
+engine said "no real solution from this factor" though each has a real root;
+giac-flow says it only of a factor `realroot` finds no real root of.
+`tests/corpus.sh` requires the three refused.  The chain checker alone would
+miss `x^3-2`: it reads a real root only when the answer writes it as a plain
+number, and `2^(1/3)` is not one.
 
 `DELTACE.md` is a read of DeltaCE, FlowCE's fork, for rules worth borrowing.

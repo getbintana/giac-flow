@@ -3,8 +3,8 @@
 # corpora through build/giac-flow-steps, the line checker and the chain
 # checker.  The counts are floors measured on giac-flow; a change that loses a
 # chain or a proved line fails here, and one that gains raises the floor by
-# hand.  corpus/known.txt holds the engine's known wrong chains: there the
-# chain checker must find them, and everywhere else nothing.
+# hand.  corpus/known.txt holds the chains the engine once got wrong: each
+# must now be right or refused, and the chain checker finds nothing anywhere.
 #
 #   tests/corpus.sh [build-dir]
 #
@@ -21,8 +21,8 @@ OUT=$(mktemp -d)
 trap 'rm -rf "$OUT"' EXIT
 
 # the floors (2026-12-11, giac-flow over GeoGebra's Giac 1176b28)
-PROBLEMS=195
-WITH_STEPS=181
+PROBLEMS=197
+WITH_STEPS=180
 LINES_PROVED=785
 
 passed=0
@@ -71,19 +71,25 @@ else
     fail "lines: ${summary:-no summary} (floor $LINES_PROVED proved)"
 fi
 
-if python3 "$CORPUS/chains.py" "$OUT"/{core,guide,guide2,units}/steps.jsonl > "$OUT/chains.log" 2>&1; then
+if python3 "$CORPUS/chains.py" "$OUT"/*/steps.jsonl > "$OUT/chains.log" 2>&1; then
     ok "chains: $(tail -n 1 "$OUT/chains.log")"
 else
     fail "chains: $(grep -vE '^$' "$OUT/chains.log" | head -n 8 | tr '\n' ' ' | cut -c1-600)"
 fi
 
-# the known wrong chain: the quintic's "no real solution" beside its real root
-python3 "$CORPUS/chains.py" "$OUT/known/steps.jsonl" > "$OUT/known.log" 2>&1
-if grep -qE '^claim-vs-answer +solve\(x\^5-x\+1=0,x\)' "$OUT/known.log" &&
-   [ "$(tail -n 1 "$OUT/known.log")" = "1 chain problem(s)" ]; then
-    ok "known wrong chains: the quintic's claim is caught"
+# the former wrong chains: a polynomial with a real root and no factor over Q
+# gets no steps rather than "no real solution"
+refused=$(python3 -I - "$OUT/known/steps.jsonl" <<'PY'
+import json, sys
+want = {"solve(x^5-x+1=0,x)", "solve(x^3-2=0,x)", "solve(x^3-3*x+1=0,x)"}
+rs = [json.loads(l) for l in open(sys.argv[1], encoding="utf-8") if l.strip()]
+print(sum(1 for r in rs if r["expr"] in want and not (r["ok"] and r["steps"])))
+PY
+)
+if [ "$refused" = 3 ]; then
+    ok "no \"no real solution\" for x^5-x+1, x^3-2, x^3-3x+1: refused"
 else
-    fail "known wrong chains: $(grep -vE '^$' "$OUT/known.log" | tr '\n' ' ' | cut -c1-600)"
+    fail "only $refused of x^5-x+1, x^3-2, x^3-3x+1 refused"
 fi
 
 echo "corpus: $passed passed, $failed failed"

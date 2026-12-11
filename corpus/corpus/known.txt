@@ -1,4 +1,5 @@
-# Known wrong or out of scope for the engine.  Recorded, not counted.
+# Chains the engine got wrong, traps of its input, and what is out of its
+# scope.  Each must now be right or refused; recorded, not counted.
 #
 # dsolve: the -S path does not refuse it; it takes the diff(y,x) inside as a
 # derivative of the variable y and answers d*solve(...)=0.0 (a wrong chain).
@@ -6,11 +7,15 @@
 # prototype's use of the engine, not a step to show.
 ode	dsolve(diff(y,x)=y,y,x)
 #
-# solve(x^5-x+1=0,x): the chain says "No real solution from this factor" and
-# then the answer is x=-1.1673, a real root.  A wrong chain the engine did not
-# catch; the paper must verify every line before showing it, so this stays out
-# of the coverage count.
+# "No real solution from this factor": FlowCE said it of every factor of
+# degree 2 or more left after factoring over Q, and x^5-x+1 (one real root,
+# -1.1673), x^3-2 (2^(1/3)) and x^3-3x+1 (three) do not factor.  giac-flow
+# says it only when realroot finds no real root and refuses the chain
+# otherwise: these three get no steps, and a chain checker that sees one of
+# them claim "no real solution" fails tests/corpus.sh.
 solve	solve(x^5-x+1=0,x)
+solve	solve(x^3-2=0,x)
+solve	solve(x^3-3*x+1=0,x)
 #
 # implicitdiff: the step engine takes (eq, independent, dependent); Giac's own
 # takes (eq, dependent, independent).  Called with Giac's order, the engine

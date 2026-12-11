@@ -7,7 +7,7 @@ runs on the desktop Giac in `vendor/giac`.
 
 | file | from FlowCE | what changed here |
 |---|---|---|
-| `steps.cc`, `steps.h`, `steps_text.h`, `steps_m3.inc`, `steps_m3c.inc`, `steps_series24.inc` | `src/` | four range inserts go through `flow_insert`; `steps.h` includes `flow_compat.h` |
+| `steps.cc`, `steps.h`, `steps_text.h`, `steps_m3.inc`, `steps_m3c.inc`, `steps_series24.inc` | `src/` | four range inserts go through `flow_insert`; `steps.h` includes `flow_compat.h`; the evaluation helpers (`ev`, `degx`, `ratn`, `nrm`, `dnm`, `nmr`, `ab`, `evf`, `sub`, `evx`) turn the desktop Giac's exceptions into `undef` (`flow_undef_on_error`); `eq_factor` says "No real solution from this factor" only of a factor `realroot` finds no real root of, and refuses the chain otherwise (FlowCE said it of every factor of degree 2 or more: `x^3-2=0` and `x^5-x+1=0` have one) |
 | `analyze.cc`, `analyze.h` | `src/` | two range inserts; the log pointer takes the desktop Giac's type; `analyze.h` includes `flow_compat.h` |
 | `answer.cc`, `answer.h` | `src/` | one range insert; `flow_compat.h` in place of the calculator's `kdisplay.h` |
 
@@ -15,8 +15,9 @@ What the calculator Giac has and the desktop Giac lacks, kept out of the
 copied files:
 
 - `flow_compat.h` -- `flow_insert` (Giac's `imvector` has no range insert),
-  `at_diff` as `at_derive` (as Giac's own `static.h` says), and the
-  declarations below;
+  `flow_undef_on_error`, `at_diff` as `at_derive` (as Giac's own `static.h`
+  says), `_realroot` (from `csturm.h`, whose operators clash with the
+  engine's), and the declarations below;
 - `implicitdiff.cc` -- the `implicitdiff(F, x, [y])` command FlowCE adds to
   its Giac (`kmisc.cc`, under `FLOWCE`), registered with the parser at start;
 - `khicas_compat.cc` -- `gen::is_plus()` and its siblings and the
