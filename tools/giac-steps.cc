@@ -1,6 +1,6 @@
 // giac-steps -- the step engine on the command line, in the output format of
 // FlowCE's host driver (tools/hostgiac/driver.cc, -S), so the step corpus of
-// bintana-giac runs against it unchanged:
+// bintana-giac-flow runs against it unchanged:
 //
 //   giac-steps -S -e "integrate(x*sin(x),x)" [-e ...]
 //

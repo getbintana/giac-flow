@@ -30,7 +30,7 @@ build/giac-eval "factor(x^12-1)" "evalf(200/3,30)"
 arguments, one line each, with the time each took.  `giac-flow` is the step
 engine (`src/steps`, see its README) and `giac-steps -S -e EXPR` prints a
 problem's steps in the format of FlowCE's host driver, so the step corpus of
-`bintana-giac` runs against it unchanged.
+`bintana-giac-flow` runs against it unchanged.
 
 Measured on that corpus (195 problems), against FlowCE's calculator build:
 
