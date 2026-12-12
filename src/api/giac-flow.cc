@@ -250,16 +250,14 @@ std::string exact_decimals(const std::string &s)
 }
 
 // ------------------------------------------------------------------ locale
-// Giac writes and reads a decimal with the C library, in the locale of the
-// thread that calls it: under a host whose locale writes a decimal comma
-// (libqalculate sets the process's) an answer would read "66,67".  A call
-// runs in the C locale on its own thread, and leaves the host's alone.
-// Giac also sets the process's LC_NUMERIC to POSIX while it reads a decimal,
-// and puts back a name that setlocale has already freed (gen.cc, in a build
-// without HAVE_LIBPTHREAD): the host's LC_NUMERIC is put back after the call.
+// Giac writes a decimal with the C library, in the locale of the thread that
+// calls it, and reads one so too on Windows: under a host whose locale writes
+// a decimal comma (libqalculate sets the process's) an answer would read
+// "66,67".  A call runs in the C locale on its own thread, and leaves the
+// host's alone.
 class CNumbers {
 public:
-    CNumbers() : host_numeric(numeric())
+    CNumbers()
     {
 #ifdef _WIN32
         per_thread = _configthreadlocale(_ENABLE_PER_THREAD_LOCALE);
@@ -279,19 +277,11 @@ public:
 #else
         uselocale(previous);
 #endif
-        if (numeric() != host_numeric)
-            setlocale(LC_NUMERIC, host_numeric.c_str());
     }
     CNumbers(const CNumbers &) = delete;
     CNumbers &operator=(const CNumbers &) = delete;
 
 private:
-    static std::string numeric()
-    {
-        const char *name = setlocale(LC_NUMERIC, nullptr);
-        return name ? name : "C";
-    }
-    std::string host_numeric;
 #ifdef _WIN32
     int per_thread;
     std::string thread_locale;

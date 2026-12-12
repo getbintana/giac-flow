@@ -9,8 +9,11 @@ not endorsed by their authors:
 
 - **Giac** is the computer algebra system of Bernard Parisse and Renée De
   Graeve (Institut Fourier, Université Grenoble Alpes).  `vendor/giac` is
-  [GeoGebra's mirror](https://github.com/geogebra/giac) of it, unmodified, at
-  a pinned commit; its only prerequisites are GMP and MPFR.
+  [GeoGebra's mirror](https://github.com/geogebra/giac) of it, at a pinned
+  commit of the `giac-flow` branch of our fork,
+  [getbintana/giac](https://github.com/getbintana/giac): GeoGebra's code and
+  the patches giac-flow needs, one commit each, offered upstream.  Its only
+  prerequisites are GMP and MPFR.
 - The step engine comes from **[FlowCE](https://github.com/tommyb3ll/FlowCE)**
   by tommyb3ll, written for the TI-84 Plus CE on a calculator port of Giac;
   here it is ported to the desktop Giac.
@@ -91,9 +94,9 @@ thread.
 
 **A decimal point.**  A call writes and reads decimals in the C locale, on
 its own thread only, whatever the host's locale (libqalculate, for one, sets
-the process's, and a decimal comma would give `66,67`).  Giac sets the
-process's `LC_NUMERIC` while it reads a decimal; the call puts the host's
-back.
+the process's, and a decimal comma would give `66,67`).  Giac itself reads
+a decimal without touching the process's locale: a patch of our fork,
+[getbintana/giac](https://github.com/getbintana/giac), branch `giac-flow`.
 
 **One question, one answer.**  Giac draws random numbers inside a
 computation: an algebraic extension with parameters picks its root at random

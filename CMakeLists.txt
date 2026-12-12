@@ -3,7 +3,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # vendor/giac is GeoGebra's mirror of Giac (B. Parisse, R. De Graeve,
-# Institut Fourier), unmodified, at a pinned commit.  Its only prerequisites
+# Institut Fourier), with giac-flow's patches (getbintana/giac, branch
+# giac-flow), at a pinned commit.  Its only prerequisites
 # are GMP and MPFR.  The source list and the definitions follow its own
 # CMakeLists.txt, which GeoGebra builds for Linux, macOS and Windows.
 cmake_minimum_required(VERSION 3.24)
