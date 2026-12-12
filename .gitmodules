@@ -1,3 +1,3 @@
 [submodule "vendor/giac"]
 	path = vendor/giac
-	url = https://github.com/getbintana/giac.git
+	url = https://github.com/bintana-math-paper/giac.git

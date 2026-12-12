@@ -11,9 +11,9 @@ not endorsed by their authors:
   Graeve (Institut Fourier, Université Grenoble Alpes).  `vendor/giac` is
   [GeoGebra's mirror](https://github.com/geogebra/giac) of it, at a pinned
   commit of the `giac-flow` branch of our fork,
-  [getbintana/giac](https://github.com/getbintana/giac): GeoGebra's code and
-  the patches giac-flow needs, one commit each, offered upstream.  Its only
-  prerequisites are GMP and MPFR.
+  [bintana-math-paper/giac](https://github.com/bintana-math-paper/giac):
+  GeoGebra's code and the patches giac-flow needs, one commit each, offered
+  upstream.  Its only prerequisites are GMP and MPFR.
 - The step engine comes from **[FlowCE](https://github.com/tommyb3ll/FlowCE)**
   by tommyb3ll, written for the TI-84 Plus CE on a calculator port of Giac;
   here it is ported to the desktop Giac.
@@ -96,7 +96,8 @@ thread.
 its own thread only, whatever the host's locale (libqalculate, for one, sets
 the process's, and a decimal comma would give `66,67`).  Giac itself reads
 a decimal without touching the process's locale: a patch of our fork,
-[getbintana/giac](https://github.com/getbintana/giac), branch `giac-flow`.
+[bintana-math-paper/giac](https://github.com/bintana-math-paper/giac),
+branch `giac-flow`.
 
 **One question, one answer.**  Giac draws random numbers inside a
 computation: an algebraic extension with parameters picks its root at random
